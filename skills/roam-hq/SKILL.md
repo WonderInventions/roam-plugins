@@ -36,7 +36,7 @@ All APIs use Bearer token authentication.
 Authorization: Bearer YOUR_TOKEN
 ```
 
-Optional pin: `Roam-Version: 2026-11-12` (current default for new integrations).
+Optional pin: `Roam-Version: 2026-12-01` (current default for new integrations).
 See [API Versioning](https://developer.ro.am/docs/guides/api-versioning).
 
 Access models: [Organization vs Personal](https://developer.ro.am/docs/guides/access-models).

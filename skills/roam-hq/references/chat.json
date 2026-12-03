@@ -200,6 +200,11 @@
                     "type": "integer",
                     "description": "Reply to a specific thread by providing the thread's timestamp.\nIf the timestamp doesn't correspond to an existing message, a 400 error is returned.\nMutually exclusive with `threadKey`.\n"
                   },
+                  "notifyOwner": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Make a personal bot’s channel thread reply eligible for the owner’s normal\nunread and notification behavior. This does not force a notification or change\ntheir subscription or preferences. No effect on other recipients, DMs, or\ntop-level posts.\n\nFor example, a person who mentioned their bot in a Roam thread may want the\nusual notification when its answer arrives. A person who asked an agent to\npost an update to teammates on their behalf may not need another notification.\n"
+                  },
                   "threadKey": {
                     "type": "string",
                     "maxLength": 64,
