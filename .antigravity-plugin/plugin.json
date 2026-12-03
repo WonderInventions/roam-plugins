@@ -14,7 +14,7 @@
     "name": "Roam",
     "url": "https://ro.am"
   },
-  "homepage": "https://developer.ro.am/docs/integrations/mcp#antigravity",
+  "homepage": "https://developer.ro.am/docs/integrations/mcp",
   "repository": "https://github.com/WonderInventions/roam-plugins",
   "license": "Apache-2.0",
   "keywords": [
