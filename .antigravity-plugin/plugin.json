@@ -1,0 +1,30 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "roam",
+  "displayName": "Roam Virtual Office",
+  "version": "1.0.0",
+  "description": "Search Roam meeting transcripts and chat, post messages, check calendars, and build Roam API integrations, bots, and webhooks from Antigravity.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Summarize the decisions and action items from my Roam meetings this week",
+    "Catch me up on the Roam chat messages I missed today",
+    "Build a bot that posts our CI failures to a Roam group"
+  ],
+  "author": {
+    "name": "Roam",
+    "url": "https://ro.am"
+  },
+  "homepage": "https://developer.ro.am/docs/integrations/mcp#antigravity",
+  "repository": "https://github.com/WonderInventions/roam-plugins",
+  "license": "Apache-2.0",
+  "keywords": [
+    "roam",
+    "virtual-office",
+    "meetings",
+    "transcripts",
+    "chat",
+    "calendar",
+    "webhooks",
+    "collaboration"
+  ]
+}

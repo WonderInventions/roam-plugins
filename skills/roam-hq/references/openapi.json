@@ -1,0 +1,34 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Roam HQ API",
+    "description": "This OpenAPI bundle is **retired**. All operations previously listed here now live\nin the [v1 API Reference](/docs/api/api) (`chat-v1.json`).\n\n- Current endpoints (`asset.create`, `magicast.*`, `messageevent.export`, …) are\n  documented under the v1 surface.\n- Legacy aliases (`chat.sendMessage`, `groups.list`, `recording.list`) appear next\n  to their modern replacements in the v1 sidebar, labeled **(Legacy)**.\n\nPrefer [chat-v1.json](https://developer.ro.am/chat-v1.json) for new integrations.\nSee [Previous Versions](/docs/previous-versions) for the frozen `/v0` Chat and\nWebhooks surfaces only.\n",
+    "version": "1.0",
+    "termsOfService": "https://ro.am/terms",
+    "contact": {
+      "name": "Developer Support",
+      "email": "developer@ro.am",
+      "url": "https://developer.ro.am"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.ro.am/v1",
+      "description": "Production Server"
+    }
+  ],
+  "externalDocs": {
+    "description": "Roam API Documentation",
+    "url": "https://developer.ro.am/docs/api"
+  },
+  "paths": {},
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Pass your API Key or OAuth access token as a Bearer token.\nExample: `Authorization: Bearer <token>`\n"
+      }
+    }
+  }
+}
