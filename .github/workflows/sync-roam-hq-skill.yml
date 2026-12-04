@@ -1,0 +1,54 @@
+name: Sync roam-hq skill
+
+# Keeps skills/roam-hq/ in step with the skill and OpenAPI specs published on
+# developer.ro.am, and opens (or updates) a pull request when they change.
+on:
+  schedule:
+    - cron: "17 15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-roam-hq-skill
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BRANCH: sync-roam-hq-skill
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the published skill
+        run: scripts/sync-roam-hq-skill.sh
+
+      - name: Open or update a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- skills/roam-hq)" ]; then
+            echo "skills/roam-hq is up to date"
+            exit 0
+          fi
+          # Installed clients only pick up an update when the version changes.
+          manifest=.antigravity-plugin/plugin.json
+          jq '.version |= (split(".") | .[2] = ((.[2] | tonumber) + 1 | tostring) | join("."))' "$manifest" > "$manifest.tmp"
+          mv "$manifest.tmp" "$manifest"
+          version=$(jq -r .version "$manifest")
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add -A skills/roam-hq "$manifest"
+          git commit -m "Update the roam-hq skill from developer.ro.am" -m "Bumps the plugin to $version so installed clients pick up the change."
+          git push --force origin "$BRANCH"
+
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')" ]; then
+            gh pr create --head "$BRANCH" \
+              --title "Update the roam-hq skill from developer.ro.am" \
+              --body "The roam-hq skill or its OpenAPI specs changed on developer.ro.am. This copies them into skills/roam-hq/ and bumps the plugin to $version. Opened by the Sync roam-hq skill workflow."
+          fi
