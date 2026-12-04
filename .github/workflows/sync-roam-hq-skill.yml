@@ -35,15 +35,18 @@ jobs:
             exit 0
           fi
           # Installed clients only pick up an update when the version changes.
-          manifest=.antigravity-plugin/plugin.json
-          jq '.version |= (split(".") | .[2] = ((.[2] | tonumber) + 1 | tostring) | join("."))' "$manifest" > "$manifest.tmp"
-          mv "$manifest.tmp" "$manifest"
-          version=$(jq -r .version "$manifest")
+          # Both manifests ship skills/roam-hq, so their versions move together.
+          manifests=(.antigravity-plugin/plugin.json .devin-plugin/plugin.json)
+          for manifest in "${manifests[@]}"; do
+            jq '.version |= (split(".") | .[2] = ((.[2] | tonumber) + 1 | tostring) | join("."))' "$manifest" > "$manifest.tmp"
+            mv "$manifest.tmp" "$manifest"
+          done
+          version=$(jq -r .version "${manifests[0]}")
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
-          git add -A skills/roam-hq "$manifest"
+          git add -A skills/roam-hq "${manifests[@]}"
           git commit -m "Update the roam-hq skill from developer.ro.am" -m "Bumps the plugin to $version so installed clients pick up the change."
           git push --force origin "$BRANCH"
 
