@@ -200,11 +200,6 @@
                     "type": "integer",
                     "description": "Reply to a specific thread by providing the thread's timestamp.\nIf the timestamp doesn't correspond to an existing message, a 400 error is returned.\nMutually exclusive with `threadKey`.\n"
                   },
-                  "notifyOwner": {
-                    "type": "boolean",
-                    "default": false,
-                    "description": "Make a personal bot’s channel thread reply eligible for the owner’s normal\nunread and notification behavior. This does not force a notification or change\ntheir subscription or preferences. No effect on other recipients, DMs, or\ntop-level posts.\n\nFor example, a person who mentioned their bot in a Roam thread may want the\nusual notification when its answer arrives. A person who asked an agent to\npost an update to teammates on their behalf may not need another notification.\n"
-                  },
                   "threadKey": {
                     "type": "string",
                     "maxLength": 64,
@@ -212,7 +207,7 @@
                   },
                   "replyTimestamp": {
                     "type": "integer",
-                    "description": "Reply to a specific message by providing its `timestamp` (Unix microseconds).\nUnlike `threadTimestamp`/`threadKey` — which start or join a thread —\n`replyTimestamp` posts a normal message that quotes the referenced message\ninline, rather than placing it in a separate thread.\n\nSupported anywhere in a direct message, or in a channel thread (i.e. when\n`threadTimestamp` or `threadKey` is also provided). When the post is a reply\nin a thread (`threadTimestamp`, or a `threadKey` already used for a thread),\nit must be the timestamp of the thread's root or of another reply in that thread.\nThe first use of a `threadKey` posts at the top level, so it can quote any\ntop-level message in the chat.\nUsing `replyTimestamp` on a top-level channel message returns a 400 error.\n\nText messages only — cannot be combined with `blocks` or `poll`.\n\nWhen the message is later read via chat.history, search, or webhook events, this\nsame value appears as the message's `replyTimestamp`.\n"
+                    "description": "Reply to a specific message by providing its `timestamp` (Unix microseconds).\nUnlike `threadTimestamp`/`threadKey` — which start or join a thread —\n`replyTimestamp` posts a normal message that quotes the referenced message\ninline, rather than placing it in a separate thread.\n\nOnly supported in direct messages (which have no threads) or within an existing\nchannel thread (i.e. when `threadTimestamp` or `threadKey` is also provided).\nUsing `replyTimestamp` on a top-level channel message returns a 400 error.\n\nText messages only — cannot be combined with `blocks` or `poll`.\n\nWhen the message is later read via chat.history, search, or webhook events, this\nsame value appears as the message's `replyTimestamp`.\n"
                   },
                   "text": {
                     "type": "string",
@@ -233,10 +228,22 @@
                   },
                   "blocks": {
                     "type": "array",
-                    "maxItems": 10,
                     "description": "Array of [Block Kit](/docs/guides/block-kit) block objects for rich message formatting.\nCannot be combined with `text` or `items`. Maximum 10 blocks, 8,000 bytes total payload.\n",
                     "items": {
-                      "$ref": "#/components/schemas/Block"
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "header",
+                            "section",
+                            "context",
+                            "divider",
+                            "actions"
+                          ],
+                          "description": "The block type."
+                        }
+                      }
                     }
                   },
                   "color": {
@@ -255,8 +262,7 @@
                       "options": {
                         "type": "array",
                         "minItems": 2,
-                        "maxItems": 30,
-                        "description": "Poll answer options (2–30, each 1–128 characters).",
+                        "description": "Poll answer options (at least 2, each 1–128 characters).",
                         "items": {
                           "type": "string",
                           "maxLength": 128
@@ -373,7 +379,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Invalid chat/group/address ID\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` used on a top-level channel message (only allowed in DMs or within a channel thread)\n- `replyTimestamp` does not correspond to an existing message or, in a thread, to the thread's root or another reply in that thread\n- `replyTimestamp` combined with `blocks` or `poll` (text messages only)\n- Invalid bot code format\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n",
+            "description": "Bad request. Common causes:\n- Invalid chat/group/address ID\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` used on a top-level channel message (only allowed in DMs or within a channel thread)\n- `replyTimestamp` combined with `blocks` or `poll` (text messages only)\n- Invalid bot code format\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive buttons sent without an Interactivity URL configured\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -450,10 +456,22 @@
                   },
                   "blocks": {
                     "type": "array",
-                    "maxItems": 10,
                     "description": "Array of [Block Kit](/docs/guides/block-kit) block objects for rich message formatting.\nCannot be combined with `text` or `items`. Maximum 10 blocks, 8,000 bytes total payload.\n",
                     "items": {
-                      "$ref": "#/components/schemas/Block"
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "header",
+                            "section",
+                            "context",
+                            "divider",
+                            "actions"
+                          ],
+                          "description": "The block type."
+                        }
+                      }
                     }
                   },
                   "color": {
@@ -533,7 +551,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Invalid chat ID\n- Invalid or missing `timestamp`\n- Both `text`/`items` and `blocks` provided (mutually exclusive)\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Personal access token used (not supported)\n- Bot does not own the message\n",
+            "description": "Bad request. Common causes:\n- Invalid chat ID\n- Invalid or missing `timestamp`\n- Both `text`/`items` and `blocks` provided (mutually exclusive)\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive buttons sent without an Interactivity URL configured\n- Invalid `color` value\n- Personal access token used (not supported)\n- Bot does not own the message\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -1477,10 +1495,6 @@
                     "items": {
                       "$ref": "#/components/schemas/TaggedUUID"
                     }
-                  },
-                  "preventUnread": {
-                    "type": "boolean",
-                    "description": "When true, the people being added will not see the channel's existing history as unread. The membership line is still posted, and later messages behave normally.\n"
                   }
                 },
                 "required": [
@@ -3230,553 +3244,6 @@
         "pattern": "^[BUVGMDPC]-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         "description": "A UUID prefixed by a tag identifying the specific type of object"
       },
-      "BlockId": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Your id for this block. It is the first key of `state.values` and the\n`blockId` of a `block_actions` payload when this block dispatched.\nClients accept up to 255 characters. If you omit it, each client assigns\nan id from the block index and the message timestamp — set one explicitly.\n"
-      },
-      "PlainTextObject": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "plain_text"
-            ]
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
-      "HeaderBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "header"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "text": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "TextObject": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "plain_text",
-              "mrkdwn"
-            ],
-            "description": "`mrkdwn` is GitHub-flavored markdown, not Slack mrkdwn. `plain_text`\nis unformatted.\n"
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
-      "ButtonElement": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "description": "Provide `url` (opens in a new tab, no callback) or both `action_id` and\n`value` (sends `block_actions`). A button with neither is rejected.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "button"
-            ]
-          },
-          "text": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "action_id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Required, together with `value`, for an interactive button."
-          },
-          "value": {
-            "type": "string",
-            "description": "Sent as the top-level `value` of the `block_actions` payload. Clients accept up to 2,000 characters."
-          },
-          "url": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Opens in a new tab. Mutually exclusive with an interactive button."
-          },
-          "style": {
-            "type": "string",
-            "enum": [
-              "primary",
-              "danger"
-            ]
-          }
-        }
-      },
-      "ActionId": {
-        "type": "string",
-        "maxLength": 255,
-        "description": "Second key of `state.values[block_id][action_id]`. Set it explicitly.\nIf omitted, web, desktop, and iOS use a default (`radio-buttons`,\n`checkboxes`, `static-select`, `plain-text-input`, or `date-picker`).\nAndroid does not send an interaction for an element that omits `action_id`.\n"
-      },
-      "OptionObject": {
-        "type": "object",
-        "required": [
-          "text",
-          "value"
-        ],
-        "description": "Choice for `radio_buttons` and `checkboxes`. `text` may be `mrkdwn`.",
-        "properties": {
-          "text": {
-            "$ref": "#/components/schemas/TextObject"
-          },
-          "description": {
-            "$ref": "#/components/schemas/TextObject"
-          },
-          "value": {
-            "type": "string",
-            "maxLength": 150,
-            "description": "The string reported in `state` when this option is selected."
-          }
-        }
-      },
-      "CheckboxesElement": {
-        "type": "object",
-        "required": [
-          "type",
-          "options"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "checkboxes"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "options": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "$ref": "#/components/schemas/OptionObject"
-            }
-          },
-          "initial_options": {
-            "type": "array",
-            "description": "Options selected when the element loads. Each should match an entry in `options`.",
-            "items": {
-              "$ref": "#/components/schemas/OptionObject"
-            }
-          }
-        }
-      },
-      "DatePickerElement": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "description": "Date field. `initial_date` and the submitted value are `YYYY-MM-DD`.\nAndroid chat does not render this element. `focus_on_load` is accepted\nand ignored.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "datepicker"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "initial_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "focus_on_load": {
-            "type": "boolean",
-            "description": "Accepted and ignored."
-          },
-          "placeholder": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "RadioButtonsElement": {
-        "type": "object",
-        "required": [
-          "type",
-          "options"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "radio_buttons"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "options": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "$ref": "#/components/schemas/OptionObject"
-            }
-          },
-          "initial_option": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/OptionObject"
-              }
-            ],
-            "description": "Option selected when the element loads. Should match an entry in `options`."
-          }
-        }
-      },
-      "PlainTextOptionObject": {
-        "type": "object",
-        "required": [
-          "text",
-          "value"
-        ],
-        "description": "Choice for `static_select`. Text is `plain_text` only.",
-        "properties": {
-          "text": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "description": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "value": {
-            "type": "string",
-            "maxLength": 150
-          }
-        }
-      },
-      "StaticSelectElement": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "description": "Dropdown of plain-text options. Provide `options`. `option_groups` is\naccepted by the API and ignored; a menu with only `option_groups` is\nnot rendered.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "static_select"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "options": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "$ref": "#/components/schemas/PlainTextOptionObject"
-            }
-          },
-          "initial_option": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PlainTextOptionObject"
-              }
-            ],
-            "description": "Option selected when the menu loads. Should match an entry in `options`."
-          },
-          "placeholder": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "ActionElement": {
-        "description": "Element allowed in an `actions` block or as a `section` accessory.\n`plain_text_input` is not allowed here.\n",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/ButtonElement"
-          },
-          {
-            "$ref": "#/components/schemas/CheckboxesElement"
-          },
-          {
-            "$ref": "#/components/schemas/DatePickerElement"
-          },
-          {
-            "$ref": "#/components/schemas/RadioButtonsElement"
-          },
-          {
-            "$ref": "#/components/schemas/StaticSelectElement"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "button": "#/components/schemas/ButtonElement",
-            "checkboxes": "#/components/schemas/CheckboxesElement",
-            "datepicker": "#/components/schemas/DatePickerElement",
-            "radio_buttons": "#/components/schemas/RadioButtonsElement",
-            "static_select": "#/components/schemas/StaticSelectElement"
-          }
-        }
-      },
-      "SectionBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "description": "Text with an optional `accessory` drawn beside it. The accessory is an\naction element (`button`, `checkboxes`, `radio_buttons`, `static_select`,\nor `datepicker`), not an `input`-only element.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "section"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "text": {
-            "$ref": "#/components/schemas/TextObject"
-          },
-          "accessory": {
-            "$ref": "#/components/schemas/ActionElement"
-          }
-        }
-      },
-      "ContextBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "elements"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "context"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "elements": {
-            "type": "array",
-            "minItems": 1,
-            "description": "Text objects. Clients render at most 10; a longer array is shown as unsupported.",
-            "items": {
-              "$ref": "#/components/schemas/TextObject"
-            }
-          }
-        }
-      },
-      "DividerBlock": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "divider"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          }
-        }
-      },
-      "ActionsBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "elements"
-        ],
-        "description": "A row of 1–8 action elements. Each element dispatches on change (buttons\non click). Use an `input` block instead when the value should stay local\nuntil a button is clicked.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "actions"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "elements": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 8,
-            "items": {
-              "$ref": "#/components/schemas/ActionElement"
-            }
-          }
-        }
-      },
-      "PlainTextInputElement": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "description": "Only valid inside an `input` block.",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "plain_text_input"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "initial_value": {
-            "type": "string"
-          },
-          "multiline": {
-            "type": "boolean"
-          },
-          "min_length": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 3000,
-            "description": "Hint carried on the element. The API does not reject a shorter submitted value."
-          },
-          "max_length": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3000
-          },
-          "focus_on_load": {
-            "type": "boolean",
-            "description": "Focuses the field on web, desktop, and iOS. Android chat ignores it."
-          },
-          "placeholder": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "InputElement": {
-        "description": "Element allowed inside an `input` block. `button` is not allowed here.\n",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/CheckboxesElement"
-          },
-          {
-            "$ref": "#/components/schemas/DatePickerElement"
-          },
-          {
-            "$ref": "#/components/schemas/PlainTextInputElement"
-          },
-          {
-            "$ref": "#/components/schemas/RadioButtonsElement"
-          },
-          {
-            "$ref": "#/components/schemas/StaticSelectElement"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "checkboxes": "#/components/schemas/CheckboxesElement",
-            "datepicker": "#/components/schemas/DatePickerElement",
-            "plain_text_input": "#/components/schemas/PlainTextInputElement",
-            "radio_buttons": "#/components/schemas/RadioButtonsElement",
-            "static_select": "#/components/schemas/StaticSelectElement"
-          }
-        }
-      },
-      "InputBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "label",
-          "element"
-        ],
-        "description": "A labeled input. The value stays on the client until an interactive\nbutton in the same message is clicked, then arrives at\n`state.values[block_id][action_id]`. `dispatch_action: true` also sends\na `block_actions` request when the input itself commits. The required\nasterisk (`optional` omitted or false) is visual only on web, desktop,\nand iOS; Android chat does not show it. See the\n[Block Kit guide](/docs/guides/block-kit#input).\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "input"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "label": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "element": {
-            "$ref": "#/components/schemas/InputElement"
-          },
-          "dispatch_action": {
-            "type": "boolean",
-            "description": "When true, a change to this input sends `block_actions` immediately\n(selection elements and `datepicker` on change; `plain_text_input`\nwhen the field loses focus). Defaults to false. Requires an\nInteractivity URL.\n"
-          },
-          "optional": {
-            "type": "boolean",
-            "description": "When omitted or false, web, desktop, and iOS draw a red asterisk\nbeside the label. The asterisk does not block submission, and an\nempty value is still sent. `true` hides the asterisk.\n"
-          }
-        }
-      },
-      "Block": {
-        "description": "One [Block Kit](/docs/guides/block-kit) block. `block_id` is optional on\nevery block; set it when you read the block back from an interactivity\npayload.\n",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/HeaderBlock"
-          },
-          {
-            "$ref": "#/components/schemas/SectionBlock"
-          },
-          {
-            "$ref": "#/components/schemas/ContextBlock"
-          },
-          {
-            "$ref": "#/components/schemas/DividerBlock"
-          },
-          {
-            "$ref": "#/components/schemas/ActionsBlock"
-          },
-          {
-            "$ref": "#/components/schemas/InputBlock"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "header": "#/components/schemas/HeaderBlock",
-            "section": "#/components/schemas/SectionBlock",
-            "context": "#/components/schemas/ContextBlock",
-            "divider": "#/components/schemas/DividerBlock",
-            "actions": "#/components/schemas/ActionsBlock",
-            "input": "#/components/schemas/InputBlock"
-          }
-        }
-      },
       "ChatItem": {
         "type": "object",
         "properties": {
@@ -3963,7 +3430,7 @@
             "type": "array",
             "description": "Block Kit blocks, present when contentType is `block`. See the [Block Kit guide](/docs/guides/block-kit).",
             "items": {
-              "$ref": "#/components/schemas/Block"
+              "type": "object"
             }
           },
           "color": {

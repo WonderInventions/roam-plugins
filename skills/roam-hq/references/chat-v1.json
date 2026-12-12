@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "API",
-    "description": "The Roam API provides chat and user management capabilities for building powerful integrations with your Roam Virtual Office.\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n\nSee the [Migration Guide](/docs/guides/migration-v0-to-v1) for details on upgrading from v0.\n\nActing people and automated actors share one principal contract. See\n[Identity & Principals](/docs/guides/identity-and-principals) for `userId`\ntaxonomy, directory versus hydration behavior, and bot-loop guidance.\n\n## Base URL\n\n```\nhttps://api.ro.am/v1\n```\n\n## API version\n\nWithin the `/v1` generation, response and webhook shapes are pinned by a **dated\nversion string** (`YYYY-MM-DD`). The current default for new integrations is:\n\n```\n2026-12-01\n```\n\nEvery REST response includes a `Roam-Version` header with the version that shaped\nthe body. To pin a request explicitly:\n\n```bash\ncurl -H \"Authorization: Bearer $ROAM_TOKEN\" \\\n  -H \"Roam-Version: 2026-12-01\" \\\n  https://api.ro.am/v1/token.info\n```\n\nEach API client is created on the latest version available at that time and\n**never advances automatically**. Webhook delivery shapes are pinned at\nsubscribe time. Full rules, resolution order, and support window:\n[API Versioning](/docs/guides/api-versioning).\n\n## Authentication\n\nEvery request carries a bearer token — an organization API key, an OAuth access\ntoken, or a Personal Access Token:\n\n```\nAuthorization: Bearer YOUR_TOKEN\n```\n\nCreate API clients in **Roam Administration > Developer**. See\n[OAuth & Authentication](/docs/guides/oauth) for the authorization flows and\n[Scopes](/docs/guides/scopes) for the permission catalog.\n\n### Authentication failures\n\nFailed authentication returns HTTP `401 Unauthorized` with a machine-readable\n`error` catalog code. Distinguish these cases:\n\n| Code | Meaning | Client action |\n|------|---------|---------------|\n| `not_authed` | No `Authorization: Bearer` token was sent | Attach a token and retry |\n| `invalid_token` | Token is unknown, malformed, or expired | Obtain a new token ([refresh OAuth](/docs/guides/oauth#refresh-tokens), create a new API key / PAT) |\n| `token_revoked` | Token is **permanently** unusable — e.g. the owning person was archived or deleted, or the API client was archived | **Discard the token** and re-authenticate; retrying with the same token will never succeed |\n\nResponses with `invalid_token` or `token_revoked` also include:\n\n```http\nWWW-Authenticate: Bearer error=\"invalid_token\"\n```\n\nper [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750). Use that header\n(or the body `error` field) to stop retry loops on dead credentials.\n\n## Access Models\n\nEvery integration is backed by an **API client**, created in **Roam Administration →\nDeveloper** by a workspace admin. A client has one of two authorization types:\n\n- **API Key** — A long-lived secret for server-to-server integrations that act as the app\n  itself. No user authorization step.\n- **OAuth** — A client ID and secret for apps that are authorized per install, by an admin\n  (organization access) or by an individual user (personal access), and that can be revoked\n  or uninstalled.\n\nPersonal Access Tokens are a third credential, created by users under **User Settings →\nDeveloper** when workspace policy allows, without registering an OAuth app.\n\nThose credentials map onto the two access models Roam APIs support:\n\n- **Organization access** — For admin-built integrations that operate across the entire workspace. The integration acts as an app with its own bot persona. Authenticate with an API Key or OAuth (admin consent).\n- **Personal access** — For integrations that act on behalf of a specific user, seeing only that user's data and posting as the user's personal bot. Authenticate with OAuth or a Personal Access Token (user consent).\n\nA single OAuth app can support both models. The access model is selected when the user authorizes the app.\n\nSee the [Access Models guide](/docs/guides/access-models) for a full comparison, endpoint compatibility matrix, and guidance on choosing the right model. Chat membership (REST and webhooks, org vs personal, Slack bot-token vs user-token mapping) is the [Chat guide](/docs/guides/chat).\n\n## Response shape\n\nSuccessful JSON responses include `\"ok\": true`. Errors return\n`\"ok\": false` with a machine-readable `error` code. List endpoints use\n**opaque** `cursor` / `nextCursor` values — do not parse or construct them.\nFull details: [Responses and Errors](/docs/guides/responses-and-errors).\n\n```json\n{ \"ok\": true, \"…\": \"…\" }\n{ \"ok\": false, \"error\": \"invalid_token\" }\n```\n\n## Pagination\n\nList endpoints return paginated results. The pagination style varies by endpoint:\n\n**Cursor-based pagination** (most endpoints):\n\n- `cursor`: Opaque string from a previous response's `nextCursor` field. Do not parse or construct cursors yourself.\n- `limit`: Number of results per page. Default is typically 10, maximum is typically 100.\n\nAn invalid or expired cursor returns `400` with `error: \"invalid_cursor\"` — restart\npagination without a cursor.\n\n**Date-range pagination** (some endpoints like `chat.history`):\n\n- `after`: Return items after this date (RFC3339 or YYYY-MM-DD format)\n- `before`: Return items before this date\n- `ascending` (where supported): `true` returns oldest first and `false` returns newest first,\n  even when `after` is specified. Send the same value on every page; the cursor does not carry\n  the direction.\n- When `ascending` is omitted, endpoints that support it return oldest first if `after` is\n  specified and newest first otherwise.\n\nCheck individual endpoint documentation for specific pagination parameters and limits.\n\n## Rate Limiting\n\nAPI requests are rate limited to prevent abuse.\n\n**Global (all credential types)**\n\n- **Burst**: 10 requests\n- **Sustained rate**: 1 request per second\n\n**Personal Access Tokens (additional)**\n\nPATs also have a **daily quota of 1,000 requests per day**.\n\nEvery response — success and `429` — carries quota headers for the burst\nbucket. `Retry-After` is sent only on `429`.\n\nA successful request looks like:\n\n```http\nHTTP/1.1 200 OK\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 7\nX-RateLimit-Reset: 1776556801\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=7\n```\n\nA burst rejection looks like:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 10\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: 1776556810\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=0;t=10\n\n{\"ok\":false,\"error\":\"ratelimited\"}\n```\n\n| Header | Meaning | Example |\n| --- | --- | --- |\n| `X-RateLimit-Limit` | Burst size | `10` |\n| `X-RateLimit-Remaining` | Tokens left in the burst bucket (`0`–`10`) | `7` |\n| `X-RateLimit-Reset` | Unix epoch seconds (UTC) when another burst token is available | `1776556801` |\n| `Retry-After` | Seconds to wait after a `429`. Honor this over `Reset`. Typical burst wait is `10`. | `10` |\n| `RateLimit-Policy` | IETF draft policy list (`q` = quota, `w` = window seconds) | `\"burst\";q=10;w=1` |\n| `RateLimit` | IETF draft remaining (`r`). `t` (seconds until more quota) is present only when `r` is 0 | `\"burst\";r=7` |\n\nPATs add a `\"day\"` policy on the IETF headers for the daily quota.\nThere is no custom `X-RateLimit-*-Day` trio — `X-RateLimit-*` is always\nthe burst bucket.\n\n```http\nRateLimit-Policy: \"burst\";q=10;w=1, \"day\";q=1000;w=86400\nRateLimit: \"burst\";r=7, \"day\";r=847\n```\n\n`Remaining` is a hint from the appserver process that handled the request.\nReplicas do not share counters, so a follow-up request may see a different\ncount. `Retry-After` on `429` is the authoritative wait.\n\nRepeated abuse may enter a short **tarpit** (delayed responses) before\nfurther requests are dropped.\n\n**Best practices:**\n\n- Honor `Retry-After` on `429`; do not retry sooner\n- Use `X-RateLimit-Remaining` (or `RateLimit` `r=`) to slow down before you\n  hit the ceiling\n- Batch operations where possible to reduce request count\n- For PATs, stay well under the daily 1000 budget for long-running sync jobs\n\n## Common Error Responses\n\nErrors return `\"ok\": false` and a machine-readable `error` catalog code — not a\nfree-text sentence. Branch on `error` rather than parsing prose.\n\n```json\n{ \"ok\": false, \"error\": \"invalid_parameter\" }\n```\n\nStatus codes follow these conventions:\n\n| Status | Meaning |\n|--------|---------|\n| `400 Bad Request` | Invalid request (malformed or missing parameters) |\n| `401 Unauthorized` | Missing or invalid credentials (see [Authentication failures](#authentication-failures)) |\n| `403 Forbidden` | Valid auth, but the token lacks the required scope or access to the target resource |\n| `404 Not Found` | Resource not found |\n| `413 Payload Too Large` | Request body or message text too large |\n| `429 Too Many Requests` | Rate limited (see [Rate Limiting](#rate-limiting)) |\n| `500 Internal Server Error` | Internal error |\n\nFull envelope and `missing_scope` details: [Responses and\nErrors](/docs/guides/responses-and-errors). The complete code catalog is in the\n[Error Codes guide](/docs/guides/error-codes).\n\n## Addressing\n\nThe API uses two addressing concepts:\n\n- **Chat** (`chatId`): A conversation (DM, multi-DM, or group chat). Use for retrieving history or posting to an existing conversation.\n- **Address** (`userId`, `groupId`): A destination for new messages. Use `userId` to DM a user or `groupId` to post to a group chat.\n\nWhen posting a message, you can use either a `chatId` (to continue an existing conversation) or a `userId`/`groupId` (to start or continue a conversation with that destination).\n\n## Replies & Threads\n\nMessages can be replies to other messages. The API distinguishes between two types:\n\n- **Thread replies** (`threadTimestamp`): Group chats, DMs and Multi-DMs support threads. The `threadTimestamp` field contains the timestamp of the parent message that started the thread. All replies in that thread share the same `threadTimestamp`.\n\n- **Quoted replies** (`replyTimestamp`): A message can quote another message inline, anywhere in a DM or Multi-DM, or inside a channel thread. In a thread, it quotes the thread's root or another reply in that thread. This does not start a thread.\n\nWhen receiving webhook events, check for `threadTimestamp` to identify thread replies. When posting a reply, include `threadTimestamp` to reply within an existing thread.\n\n## Endpoints Overview\n\n### Chat & Messaging\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/chat.list`](/docs/api/chat-list) | GET | List all accessible chats (DMs, MultiDMs, Group chats) |\n| [`/chat.post`](/docs/api/chat-post) | POST | Send or schedule a message (text, Block Kit, or poll) to any chat, group, or user |\n| [`/chat.sendMessage`](/docs/api/chat-send-message) | POST | **Legacy** — prefer `/chat.post` |\n| [`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) | POST | Post a private \"only you can see this\" message to one member of a chat |\n| [`/chat.scheduled.list`](/docs/api/chat-scheduled-list) | GET | List pending scheduled messages created via `chat.post`'s `sendAt` |\n| [`/chat.scheduled.cancel`](/docs/api/chat-scheduled-cancel) | POST | Cancel a pending scheduled message before it sends |\n| [`/chat.startStream`](/docs/api/chat-start-stream) | POST | Start a streaming message; returns a stream ID |\n| [`/chat.appendStream`](/docs/api/chat-append-stream) | POST | Append a text chunk to an open stream |\n| [`/chat.stopStream`](/docs/api/chat-stop-stream) | POST | Finalize a stream into a single persisted message |\n| [`/chat.update`](/docs/api/chat-update) | POST | Edit a previously posted bot message |\n| [`/chat.delete`](/docs/api/chat-delete) | POST | Delete a previously posted bot message |\n| [`/chat.typing`](/docs/api/chat-typing) | POST | Show typing indicator to other participants |\n| [`/mention.handle.set`](/docs/api/mention-handle-set) | POST | Set this personal bot's @name, and whether chat shows the bot or the owner (Personal only) |\n| [`/chat.markRead`](/docs/api/chat-mark-read) | POST | Mark a chat or thread read for the token's owner (Personal tokens only) |\n| [`/chat.markUnread`](/docs/api/chat-mark-unread) | POST | Mark a chat or thread unread from a message for the token's owner (Personal tokens only) |\n| [`/chat.thread.subscribe`](/docs/api/chat-thread-subscribe) | POST | Subscribe the token's owner to a thread (Personal tokens only) |\n| [`/chat.thread.unsubscribe`](/docs/api/chat-thread-unsubscribe) | POST | Unsubscribe the token's owner from a thread (Personal tokens only) |\n| [`/chat.history`](/docs/api/chat-history) | GET | Retrieve message history for a chat |\n| [`/chat.search`](/docs/api/chat-search) | POST | Full-text search over the user's accessible messages |\n| [`/chat.link.resolve`](/docs/api/chat-link-resolve) | POST | Resolve a Roam chat deep link to a message reference |\n| [`/chat.link.create`](/docs/api/chat-link-create) | POST | Create a shareable Roam link to a chat message |\n| [`/chat.unfurl`](/docs/api/chat-unfurl) | POST | Attach rich previews to links in an existing message |\n| [`/reaction.add`](/docs/api/reaction-add) | POST | Add emoji reaction to a message |\n| [`/reaction.remove`](/docs/api/reaction-remove) | POST | Remove emoji reaction from a message |\n| [`/reaction.list`](/docs/api/reaction-list) | GET | List all reactions on a message |\n| [`/asset.create`](/docs/api/asset-create) | POST | Create a file upload for a chat attachment, story, avatar, or workspace emoji |\n| [`/emoji.list`](/docs/api/emoji-list) | GET | List workspace emoji |\n| [`/emoji.create`](/docs/api/emoji-create) | POST | Register an uploaded image as workspace emoji |\n| [`/emoji.delete`](/docs/api/emoji-delete) | POST | Delete workspace emoji |\n| [`/item.upload`](/docs/api/item-upload) | POST | Upload a file (raw bytes) to attach to a message |\n| [`/story.post`](/docs/api/story-post) | POST | Post a story as the authenticated user (Personal tokens only) |\n\n### Groups & Group Chats\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/group.list`](/docs/api/group-list) | GET | List accessible groups |\n| [`/groups.list`](/docs/api/groups-list) | GET | **Legacy** — prefer `/group.list` (raw array response) |\n| [`/group.info`](/docs/api/group-info) | GET | Get group details by ID or name |\n| [`/group.create`](/docs/api/group-create) | POST | Create a new group chat |\n| [`/group.rename`](/docs/api/group-rename) | POST | Rename an existing group |\n| [`/group.archive`](/docs/api/group-archive) | POST | Archive a group |\n| [`/group.members`](/docs/api/group-members) | GET | List members in a group with roles |\n| [`/group.add`](/docs/api/group-add) | POST | Add members or admins to a group |\n| [`/group.join`](/docs/api/group-join) | POST | Join a public group as the calling identity |\n| [`/group.remove`](/docs/api/group-remove) | POST | Remove members from a group |\n\n### Guest Badges\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/guest.badge.create`](/docs/api/guest-badge-create) | POST | Grant a Guest Badge (not an On-Air event guest) |\n| [`/guest.badge.list`](/docs/api/guest-badge-list) | GET | List issued Guest Badges |\n| [`/guest.badge.update`](/docs/api/guest-badge-update) | POST | Update `visitPermission` on an existing grant |\n| [`/guest.badge.revoke`](/docs/api/guest-badge-revoke) | POST | Revoke a Guest Badge (idempotent `{revoked}`) |\n\n### Users\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/user.list`](/docs/api/user-list) | GET | List members or hydrate explicit principal IDs |\n| [`/user.info`](/docs/api/user-info) | GET | Resolve a principal by ID or a member by email |\n| [`/user.status.set`](/docs/api/user-status-set) | POST | Set Will Return Today / Out of Roam |\n| [`/user.status.clear`](/docs/api/user-status-clear) | POST | Clear Will Return / Out of Roam (idempotent 204) |\n| [`/user.statusBubble.set`](/docs/api/user-status-bubble-set) | POST | Set a status bubble |\n| [`/user.statusBubble.get`](/docs/api/user-status-bubble-get) | GET | Get a status bubble |\n| [`/user.statusBubble.clear`](/docs/api/user-status-bubble-clear) | POST | Clear a status bubble |\n| [`/user.activity.set`](/docs/api/user-activity-set) | POST | Paint a badge / optional glow / optional DND on a user's seat |\n| [`/user.activity.clear`](/docs/api/user-activity-clear) | POST | End an external activity (idempotent 204) |\n| [`/user.activity.list`](/docs/api/user-activity-list) | GET | List a user's live external activities |\n| [`/userauditlog.list`](/docs/api/userauditlog-list) | GET | List user audit log entries |\n| [`/messageevent.export`](/docs/api/messageevent-export) | POST | Export daily message archives (JSON Lines) |\n\n### W!N Points\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/points.send`](/docs/api/points-send) | POST | Send points to one teammate from your giving allowance |\n| [`/points.summary`](/docs/api/points-summary) | GET | View your balance, giving allowance, and reset time |\n\n### Meetings\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/conversation.list`](/docs/api/conversation-list) | GET | List conversations (meetings) with participants |\n| [`/meeting.list`](/docs/api/meeting-list) | GET | List meetings |\n| [`/recording.list`](/docs/api/recording-list) | GET | **Legacy** — prefer `/meeting.list` / `/meeting.info` |\n| [`/meeting.info`](/docs/api/meeting-info) | GET | Get meeting details with summary, action items, and chapters |\n| [`/meeting.participants`](/docs/api/meeting-participants) | GET | Paginate through meeting participants |\n| [`/meeting.transcript`](/docs/api/meeting-transcript) | GET | Get meeting transcript (JSON or WebVTT) |\n| [`/meeting.search`](/docs/api/meeting-search) | GET | AI-powered meeting search (Personal access only) |\n| [`/meeting.prompt`](/docs/api/meeting-prompt) | POST | Ask AI questions about a meeting transcript |\n| [`/meeting.shareLink`](/docs/api/meeting-share-link) | POST | Get (or create) a shareable link for a meeting |\n| [`/meeting.link.create`](/docs/api/meeting-link-create) | POST | Create a meeting link |\n| [`/meeting.link.info`](/docs/api/meeting-link-info) | POST | Get details for a meeting link |\n| [`/meeting.link.update`](/docs/api/meeting-link-update) | POST | Update a meeting link |\n| [`/calendar.event.create`](/docs/api/calendar-event-create) | POST | Create a calendar event with a Roam meeting link |\n| [`/calendar.list`](/docs/api/calendar-list) | GET | List events from the user's connected calendars |\n| [`/lobby.list`](/docs/api/lobby-list) | GET | List active lobbies |\n| [`/lobby.booking.list`](/docs/api/lobby-booking-list) | GET | List bookings for a lobby |\n\n### Magicasts\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/magicast.list`](/docs/api/magicast-list) | GET | List magicasts |\n| [`/magicast.info`](/docs/api/magicast-info) | GET | Get magicast details, transcript, and video |\n| [`/magicast.shareLink`](/docs/api/magicast-share-link) | POST | Get (or create) a shareable player link |\n\n### Folders\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/folder.list`](/docs/api/folder-list) | GET | List folders of meetings and Magicasts |\n| [`/folder.info`](/docs/api/folder-info) | GET | Get a folder by ID |\n| [`/folder.contents`](/docs/api/folder-contents) | GET | List meetings and Magicasts filed in a folder |\n| [`/folder.members`](/docs/api/folder-members) | GET | List a folder's members and roles |\n| [`/folder.create`](/docs/api/folder-create) | POST | Create a folder |\n| [`/folder.rename`](/docs/api/folder-rename) | POST | Rename a folder |\n| [`/folder.delete`](/docs/api/folder-delete) | POST | Delete a folder |\n| [`/folder.addContents`](/docs/api/folder-add-contents) | POST | File meetings and Magicasts into a folder |\n| [`/folder.removeContents`](/docs/api/folder-remove-contents) | POST | Remove meetings and Magicasts from a folder |\n| [`/folder.addMembers`](/docs/api/folder-add-members) | POST | Add folder members or change their roles |\n| [`/folder.removeMembers`](/docs/api/folder-remove-members) | POST | Remove folder members |\n\n### Ticker\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/ticker.list`](/docs/api/ticker-list) | GET | List the posts on the ticker |\n| [`/ticker.post`](/docs/api/ticker-post) | POST | Add a post to the ticker |\n| [`/ticker.delete`](/docs/api/ticker-delete) | POST | Delete a post your integration created |\n\n### App Management\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/token.info`](/docs/api/token-info) | GET | Get info about the current access token |\n| [`/token.revoke`](/docs/api/token-revoke) | POST | Revoke access token |\n| [`/webhook.list`](/docs/webhooks/webhook-list) | GET | List webhook subscriptions |\n| [`/webhook.subscribe`](/docs/webhooks/webhook-subscribe) | POST | Create or update a webhook subscription (dotted event names) |\n| [`/webhook.unsubscribe`](/docs/webhooks/webhook-unsubscribe) | POST | Remove a webhook subscription |\n| [`/webhook.deliveries`](/docs/webhooks/webhook-deliveries) | GET | List failed deliveries |\n\n## Common Use Cases\n\n### Build a Chat Bot\nCreate an OAuth app with `chat:read` and `chat:send_message` scopes, configure a webhook URL to receive messages, then respond programmatically.\n- Subscribe to [`chat.message`](/docs/webhooks/chat-message) events\n- Use [`/reaction.add`](/docs/api/reaction-add) to acknowledge receipt\n- Use [`/chat.typing`](/docs/api/chat-typing) to show typing indicator\n- Use [`/chat.post`](/docs/api/chat-post) to send a response\n\n#### Responding privately\nTo reply so that only one person sees it — validation errors, permission\nwarnings, \"here's how to use this command\" help — use\n[`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) with the `chatId` and\nthe `userId` of the person to address. The recipient sees the message in the\nshared chat under an \"Only you can see this\" header; nobody else sees\nanything, and nothing is stored in history. Ephemeral messages are\nbest-effort and desktop/web-only — anything the recipient must durably\nreceive belongs in a DM (`/chat.post` with `userIds`) instead.\n\n---\nHave questions? Contact us via [Team Roam Support Chat](https://ro.am/support/contact-us).\n",
+    "description": "The Roam API provides chat and user management capabilities for building powerful integrations with your Roam Virtual Office.\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n\nSee the [Migration Guide](/docs/guides/migration-v0-to-v1) for details on upgrading from v0.\n\nActing people and automated actors share one principal contract. See\n[Identity & Principals](/docs/guides/identity-and-principals) for `userId`\ntaxonomy, directory versus hydration behavior, and bot-loop guidance.\n\n## Base URL\n\n```\nhttps://api.ro.am/v1\n```\n\n## API version\n\nWithin the `/v1` generation, response and webhook shapes are pinned by a **dated\nversion string** (`YYYY-MM-DD`). The current default for new integrations is:\n\n```\n2026-08-25\n```\n\nEvery REST response includes a `Roam-Version` header with the version that shaped\nthe body. To pin a request explicitly:\n\n```bash\ncurl -H \"Authorization: Bearer $ROAM_TOKEN\" \\\n  -H \"Roam-Version: 2026-08-25\" \\\n  https://api.ro.am/v1/token.info\n```\n\nEach API client is created on the latest version available at that time and\n**never advances automatically**. Webhook delivery shapes are pinned at\nsubscribe time. Full rules, resolution order, and support window:\n[API Versioning](/docs/guides/api-versioning).\n\n## Authentication\n\nEvery request carries a bearer token — an organization API key, an OAuth access\ntoken, or a Personal Access Token:\n\n```\nAuthorization: Bearer YOUR_TOKEN\n```\n\nCreate API clients in **Roam Administration > Developer**. See\n[OAuth & Authentication](/docs/guides/oauth) for the authorization flows and\n[Scopes](/docs/guides/scopes) for the permission catalog.\n\n### Authentication failures\n\nFailed authentication returns HTTP `401 Unauthorized` with a machine-readable\n`error` catalog code. Distinguish these cases:\n\n| Code | Meaning | Client action |\n|------|---------|---------------|\n| `not_authed` | No `Authorization: Bearer` token was sent | Attach a token and retry |\n| `invalid_token` | Token is unknown, malformed, or expired | Obtain a new token ([refresh OAuth](/docs/guides/oauth#refresh-tokens), create a new API key / PAT) |\n| `token_revoked` | Token is **permanently** unusable — e.g. the owning person was archived or deleted, or the API client was archived | **Discard the token** and re-authenticate; retrying with the same token will never succeed |\n\nResponses with `invalid_token` or `token_revoked` also include:\n\n```http\nWWW-Authenticate: Bearer error=\"invalid_token\"\n```\n\nper [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750). Use that header\n(or the body `error` field) to stop retry loops on dead credentials.\n\n## Access Models\n\nEvery integration is backed by an **API client**, created in **Roam Administration →\nDeveloper** by a workspace admin. A client has one of two authorization types:\n\n- **API Key** — A long-lived secret for server-to-server integrations that act as the app\n  itself. No user authorization step.\n- **OAuth** — A client ID and secret for apps that are authorized per install, by an admin\n  (organization access) or by an individual user (personal access), and that can be revoked\n  or uninstalled.\n\nPersonal Access Tokens are a third credential, created by users under **User Settings →\nDeveloper** when workspace policy allows, without registering an OAuth app.\n\nThose credentials map onto the two access models Roam APIs support:\n\n- **Organization access** — For admin-built integrations that operate across the entire workspace. The integration acts as an app with its own bot persona. Authenticate with an API Key or OAuth (admin consent).\n- **Personal access** — For integrations that act on behalf of a specific user, seeing only that user's data and posting as the user's personal bot. Authenticate with OAuth or a Personal Access Token (user consent).\n\nA single OAuth app can support both models. The access model is selected when the user authorizes the app.\n\nSee the [Access Models guide](/docs/guides/access-models) for a full comparison, endpoint compatibility matrix, and guidance on choosing the right model. Chat membership (REST and webhooks, org vs personal, Slack bot-token vs user-token mapping) is the [Chat guide](/docs/guides/chat).\n\n## Response shape\n\nSuccessful JSON responses include `\"ok\": true`. Errors return\n`\"ok\": false` with a machine-readable `error` code. List endpoints use\n**opaque** `cursor` / `nextCursor` values — do not parse or construct them.\nFull details: [Responses and Errors](/docs/guides/responses-and-errors).\n\n```json\n{ \"ok\": true, \"…\": \"…\" }\n{ \"ok\": false, \"error\": \"invalid_token\" }\n```\n\n## Pagination\n\nList endpoints return paginated results. The pagination style varies by endpoint:\n\n**Cursor-based pagination** (most endpoints):\n\n- `cursor`: Opaque string from a previous response's `nextCursor` field. Do not parse or construct cursors yourself.\n- `limit`: Number of results per page. Default is typically 10, maximum is typically 100.\n\nAn invalid or expired cursor returns `400` with `error: \"invalid_cursor\"` — restart\npagination without a cursor.\n\n**Date-range pagination** (some endpoints like `chat.history`):\n\n- `after`: Return items after this date (RFC3339 or YYYY-MM-DD format)\n- `before`: Return items before this date\n- `ascending` (where supported): `true` returns oldest first and `false` returns newest first,\n  even when `after` is specified. Send the same value on every page; the cursor does not carry\n  the direction.\n- When `ascending` is omitted, endpoints that support it return oldest first if `after` is\n  specified and newest first otherwise.\n\nCheck individual endpoint documentation for specific pagination parameters and limits.\n\n## Rate Limiting\n\nAPI requests are rate limited to prevent abuse.\n\n**Global (all credential types)**\n\n- **Burst**: 10 requests\n- **Sustained rate**: 1 request per second\n\n**Personal Access Tokens (additional)**\n\nPATs also have a **daily quota of 1,000 requests per day**.\n\nEvery response — success and `429` — carries quota headers for the burst\nbucket. `Retry-After` is sent only on `429`.\n\nA successful request looks like:\n\n```http\nHTTP/1.1 200 OK\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 7\nX-RateLimit-Reset: 1776556801\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=7\n```\n\nA burst rejection looks like:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 10\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: 1776556810\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=0;t=10\n\n{\"ok\":false,\"error\":\"ratelimited\"}\n```\n\n| Header | Meaning | Example |\n| --- | --- | --- |\n| `X-RateLimit-Limit` | Burst size | `10` |\n| `X-RateLimit-Remaining` | Tokens left in the burst bucket (`0`–`10`) | `7` |\n| `X-RateLimit-Reset` | Unix epoch seconds (UTC) when another burst token is available | `1776556801` |\n| `Retry-After` | Seconds to wait after a `429`. Honor this over `Reset`. Typical burst wait is `10`. | `10` |\n| `RateLimit-Policy` | IETF draft policy list (`q` = quota, `w` = window seconds) | `\"burst\";q=10;w=1` |\n| `RateLimit` | IETF draft remaining (`r`). `t` (seconds until more quota) is present only when `r` is 0 | `\"burst\";r=7` |\n\nPATs add a `\"day\"` policy on the IETF headers for the daily quota.\nThere is no custom `X-RateLimit-*-Day` trio — `X-RateLimit-*` is always\nthe burst bucket.\n\n```http\nRateLimit-Policy: \"burst\";q=10;w=1, \"day\";q=1000;w=86400\nRateLimit: \"burst\";r=7, \"day\";r=847\n```\n\n`Remaining` is a hint from the appserver process that handled the request.\nReplicas do not share counters, so a follow-up request may see a different\ncount. `Retry-After` on `429` is the authoritative wait.\n\nRepeated abuse may enter a short **tarpit** (delayed responses) before\nfurther requests are dropped.\n\n**Best practices:**\n\n- Honor `Retry-After` on `429`; do not retry sooner\n- Use `X-RateLimit-Remaining` (or `RateLimit` `r=`) to slow down before you\n  hit the ceiling\n- Batch operations where possible to reduce request count\n- For PATs, stay well under the daily 1000 budget for long-running sync jobs\n\n## Common Error Responses\n\nErrors return `\"ok\": false` and a machine-readable `error` catalog code — not a\nfree-text sentence. Branch on `error` rather than parsing prose.\n\n```json\n{ \"ok\": false, \"error\": \"invalid_parameter\" }\n```\n\nStatus codes follow these conventions:\n\n| Status | Meaning |\n|--------|---------|\n| `400 Bad Request` | Invalid request (malformed or missing parameters) |\n| `401 Unauthorized` | Missing or invalid credentials (see [Authentication failures](#authentication-failures)) |\n| `403 Forbidden` | Valid auth, but the token lacks the required scope or access to the target resource |\n| `404 Not Found` | Resource not found |\n| `413 Payload Too Large` | Request body or message text too large |\n| `429 Too Many Requests` | Rate limited (see [Rate Limiting](#rate-limiting)) |\n| `500 Internal Server Error` | Internal error |\n\nFull envelope and `missing_scope` details: [Responses and\nErrors](/docs/guides/responses-and-errors). The complete code catalog is in the\n[Error Codes guide](/docs/guides/error-codes).\n\n## Addressing\n\nThe API uses two addressing concepts:\n\n- **Chat** (`chatId`): A conversation (DM, multi-DM, or group chat). Use for retrieving history or posting to an existing conversation.\n- **Address** (`userId`, `groupId`): A destination for new messages. Use `userId` to DM a user or `groupId` to post to a group chat.\n\nWhen posting a message, you can use either a `chatId` (to continue an existing conversation) or a `userId`/`groupId` (to start or continue a conversation with that destination).\n\n## Replies & Threads\n\nMessages can be replies to other messages. The API distinguishes between two types:\n\n- **Thread replies** (`threadTimestamp`): In group chats, replies to a message create a thread. The `threadTimestamp` field contains the timestamp of the parent message that started the thread. All replies in that thread share the same `threadTimestamp`.\n\n- **DM replies** (`replyTimestamp`): In DMs, replies reference the specific message being replied to via `replyTimestamp`. This is a direct reply rather than a thread.\n\nWhen receiving webhook events, check for `threadTimestamp` to identify thread replies. When posting a reply, include `threadTimestamp` to reply within an existing thread.\n\n## Endpoints Overview\n\n### Chat & Messaging\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/chat.list`](/docs/api/chat-list) | GET | List all accessible chats (DMs, MultiDMs, Group chats) |\n| [`/chat.post`](/docs/api/chat-post) | POST | Send or schedule a message (text, Block Kit, or poll) to any chat, group, or user |\n| [`/chat.sendMessage`](/docs/api/chat-send-message) | POST | **Legacy** — prefer `/chat.post` |\n| [`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) | POST | Post a private \"only you can see this\" message to one member of a chat |\n| [`/chat.scheduled.list`](/docs/api/chat-scheduled-list) | GET | List pending scheduled messages created via `chat.post`'s `sendAt` |\n| [`/chat.scheduled.cancel`](/docs/api/chat-scheduled-cancel) | POST | Cancel a pending scheduled message before it sends |\n| [`/chat.startStream`](/docs/api/chat-start-stream) | POST | Start a streaming message; returns a stream ID |\n| [`/chat.appendStream`](/docs/api/chat-append-stream) | POST | Append a text chunk to an open stream |\n| [`/chat.stopStream`](/docs/api/chat-stop-stream) | POST | Finalize a stream into a single persisted message |\n| [`/chat.update`](/docs/api/chat-update) | POST | Edit a previously posted bot message |\n| [`/chat.delete`](/docs/api/chat-delete) | POST | Delete a previously posted bot message |\n| [`/chat.typing`](/docs/api/chat-typing) | POST | Show typing indicator to other participants |\n| [`/chat.history`](/docs/api/chat-history) | GET | Retrieve message history for a chat |\n| [`/chat.search`](/docs/api/chat-search) | POST | Full-text search over the user's accessible messages |\n| [`/chat.link.resolve`](/docs/api/chat-link-resolve) | POST | Resolve a Roam chat deep link to a message reference |\n| [`/chat.link.create`](/docs/api/chat-link-create) | POST | Create a shareable Roam link to a chat message |\n| [`/chat.unfurl`](/docs/api/chat-unfurl) | POST | Attach rich previews to links in an existing message |\n| [`/reaction.add`](/docs/api/reaction-add) | POST | Add emoji reaction to a message |\n| [`/reaction.remove`](/docs/api/reaction-remove) | POST | Remove emoji reaction from a message |\n| [`/reaction.list`](/docs/api/reaction-list) | GET | List all reactions on a message |\n| [`/asset.create`](/docs/api/asset-create) | POST | Create a file upload (JSON/MCP-friendly); attach via `assetIds`, use `purpose: \"story\"` for story media, or `purpose: \"avatar\"` for a Roam-hosted `imageUrl` |\n| [`/item.upload`](/docs/api/item-upload) | POST | Upload a file (raw bytes) to attach to a message |\n| [`/story.post`](/docs/api/story-post) | POST | Post a story as the authenticated user (Personal tokens only) |\n\n### Groups & Group Chats\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/group.list`](/docs/api/group-list) | GET | List accessible groups |\n| [`/groups.list`](/docs/api/groups-list) | GET | **Legacy** — prefer `/group.list` (raw array response) |\n| [`/group.info`](/docs/api/group-info) | GET | Get group details by ID or name |\n| [`/group.create`](/docs/api/group-create) | POST | Create a new group chat |\n| [`/group.rename`](/docs/api/group-rename) | POST | Rename an existing group |\n| [`/group.archive`](/docs/api/group-archive) | POST | Archive a group |\n| [`/group.members`](/docs/api/group-members) | GET | List members in a group with roles |\n| [`/group.add`](/docs/api/group-add) | POST | Add members or admins to a group |\n| [`/group.join`](/docs/api/group-join) | POST | Join a public group as the calling identity |\n| [`/group.remove`](/docs/api/group-remove) | POST | Remove members from a group |\n\n### Guest Badges\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/guest.badge.create`](/docs/api/guest-badge-create) | POST | Grant a Guest Badge (not an On-Air event guest) |\n| [`/guest.badge.list`](/docs/api/guest-badge-list) | GET | List issued Guest Badges |\n| [`/guest.badge.update`](/docs/api/guest-badge-update) | POST | Update `visitPermission` on an existing grant |\n| [`/guest.badge.revoke`](/docs/api/guest-badge-revoke) | POST | Revoke a Guest Badge (idempotent `{revoked}`) |\n\n### Users\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/user.list`](/docs/api/user-list) | GET | List members or hydrate explicit principal IDs |\n| [`/user.info`](/docs/api/user-info) | GET | Resolve a principal by ID or a member by email |\n| [`/user.status.set`](/docs/api/user-status-set) | POST | Set Will Return Today / Out of Roam |\n| [`/user.status.clear`](/docs/api/user-status-clear) | POST | Clear Will Return / Out of Roam (idempotent 204) |\n| [`/user.statusBubble.set`](/docs/api/user-status-bubble-set) | POST | Set a status bubble |\n| [`/user.statusBubble.get`](/docs/api/user-status-bubble-get) | GET | Get a status bubble |\n| [`/user.statusBubble.clear`](/docs/api/user-status-bubble-clear) | POST | Clear a status bubble |\n| [`/user.activity.set`](/docs/api/user-activity-set) | POST | Paint a badge / optional glow / optional DND on a user's seat |\n| [`/user.activity.clear`](/docs/api/user-activity-clear) | POST | End an external activity (idempotent 204) |\n| [`/user.activity.list`](/docs/api/user-activity-list) | GET | List a user's live external activities |\n| [`/userauditlog.list`](/docs/api/userauditlog-list) | GET | List user audit log entries |\n| [`/messageevent.export`](/docs/api/messageevent-export) | POST | Export daily message archives (JSON Lines) |\n\n### Meetings\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/conversation.list`](/docs/api/conversation-list) | GET | List conversations (meetings) with participants |\n| [`/meeting.list`](/docs/api/meeting-list) | GET | List meetings |\n| [`/recording.list`](/docs/api/recording-list) | GET | **Legacy** — prefer `/meeting.list` / `/meeting.info` |\n| [`/meeting.info`](/docs/api/meeting-info) | GET | Get meeting details with summary, action items, and chapters |\n| [`/meeting.participants`](/docs/api/meeting-participants) | GET | Paginate through meeting participants |\n| [`/meeting.transcript`](/docs/api/meeting-transcript) | GET | Get meeting transcript (JSON or WebVTT) |\n| [`/meeting.search`](/docs/api/meeting-search) | GET | AI-powered meeting search (Personal access only) |\n| [`/meeting.prompt`](/docs/api/meeting-prompt) | POST | Ask AI questions about a meeting transcript |\n| [`/meeting.shareLink`](/docs/api/meeting-share-link) | POST | Get (or create) a shareable link for a meeting |\n| [`/meeting.link.create`](/docs/api/meeting-link-create) | POST | Create a meeting link |\n| [`/meeting.link.info`](/docs/api/meeting-link-info) | POST | Get details for a meeting link |\n| [`/meeting.link.update`](/docs/api/meeting-link-update) | POST | Update a meeting link |\n| [`/calendar.event.create`](/docs/api/calendar-event-create) | POST | Create a calendar event with a Roam meeting link |\n| [`/calendar.list`](/docs/api/calendar-list) | GET | List events from the user's connected calendars |\n| [`/lobby.list`](/docs/api/lobby-list) | GET | List active lobbies |\n| [`/lobby.booking.list`](/docs/api/lobby-booking-list) | GET | List bookings for a lobby |\n\n### Magicasts\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/magicast.list`](/docs/api/magicast-list) | GET | List magicasts |\n| [`/magicast.info`](/docs/api/magicast-info) | GET | Get magicast details, transcript, and video |\n| [`/magicast.shareLink`](/docs/api/magicast-share-link) | POST | Get (or create) a shareable player link |\n\n### Folders\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/folder.list`](/docs/api/folder-list) | GET | List folders of meetings and Magicasts |\n| [`/folder.info`](/docs/api/folder-info) | GET | Get a folder by ID |\n| [`/folder.contents`](/docs/api/folder-contents) | GET | List meetings and Magicasts filed in a folder |\n| [`/folder.members`](/docs/api/folder-members) | GET | List a folder's members and roles |\n| [`/folder.create`](/docs/api/folder-create) | POST | Create a folder |\n| [`/folder.rename`](/docs/api/folder-rename) | POST | Rename a folder |\n| [`/folder.delete`](/docs/api/folder-delete) | POST | Delete a folder |\n| [`/folder.addContents`](/docs/api/folder-add-contents) | POST | File meetings and Magicasts into a folder |\n| [`/folder.removeContents`](/docs/api/folder-remove-contents) | POST | Remove meetings and Magicasts from a folder |\n| [`/folder.addMembers`](/docs/api/folder-add-members) | POST | Add folder members or change their roles |\n| [`/folder.removeMembers`](/docs/api/folder-remove-members) | POST | Remove folder members |\n\n### Ticker\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/ticker.list`](/docs/api/ticker-list) | GET | List the posts on the ticker |\n| [`/ticker.post`](/docs/api/ticker-post) | POST | Add a post to the ticker |\n| [`/ticker.delete`](/docs/api/ticker-delete) | POST | Delete a post your integration created |\n\n### App Management\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/token.info`](/docs/api/token-info) | GET | Get info about the current access token |\n| [`/token.revoke`](/docs/api/token-revoke) | POST | Revoke access token |\n| [`/webhook.list`](/docs/webhooks/webhook-list) | GET | List webhook subscriptions |\n| [`/webhook.subscribe`](/docs/webhooks/webhook-subscribe) | POST | Create or update a webhook subscription (dotted event names) |\n| [`/webhook.unsubscribe`](/docs/webhooks/webhook-unsubscribe) | POST | Remove a webhook subscription |\n| [`/webhook.deliveries`](/docs/webhooks/webhook-deliveries) | GET | List failed deliveries |\n\n## Common Use Cases\n\n### Build a Chat Bot\nCreate an OAuth app with `chat:read` and `chat:send_message` scopes, configure a webhook URL to receive messages, then respond programmatically.\n- Subscribe to [`chat.message`](/docs/webhooks/chat-message) events\n- Use [`/reaction.add`](/docs/api/reaction-add) to acknowledge receipt\n- Use [`/chat.typing`](/docs/api/chat-typing) to show typing indicator\n- Use [`/chat.post`](/docs/api/chat-post) to send a response\n\n#### Responding privately\nTo reply so that only one person sees it — validation errors, permission\nwarnings, \"here's how to use this command\" help — use\n[`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) with the `chatId` and\nthe `userId` of the person to address. The recipient sees the message in the\nshared chat under an \"Only you can see this\" header; nobody else sees\nanything, and nothing is stored in history. Ephemeral messages are\nbest-effort and desktop/web-only — anything the recipient must durably\nreceive belongs in a DM (`/chat.post` with `userIds`) instead.\n\n---\nHave questions? Contact us via [Team Roam Support Chat](https://ro.am/support/contact-us).\n",
     "version": "1.0",
     "termsOfService": "https://ro.am/terms",
     "contact": {
@@ -32,10 +32,6 @@
     {
       "name": "Users",
       "description": "List and look up users; set external activity indicators"
-    },
-    {
-      "name": "W!N Points",
-      "description": "Send recognition points and view your own points summary"
     },
     {
       "name": "Meetings",
@@ -161,7 +157,7 @@
                           },
                           "isUnread": {
                             "type": "boolean",
-                            "description": "`true` if the chat has unread messages. Personal\naccess only. Clear it with\n[`chat.markRead`](/docs/api/chat-mark-read), or set it\nwith [`chat.markUnread`](/docs/api/chat-mark-unread).\n"
+                            "description": "`true` if the chat has unread messages. Personal\naccess only.\n"
                           },
                           "preview": {
                             "type": "object",
@@ -320,11 +316,6 @@
                     "type": "integer",
                     "description": "Reply to a specific thread by providing the thread's timestamp.\nIf the timestamp doesn't correspond to an existing message, a 400 error is returned.\nMutually exclusive with `threadKey`.\n"
                   },
-                  "notifyOwner": {
-                    "type": "boolean",
-                    "default": false,
-                    "description": "Make a personal bot’s channel thread reply eligible for the owner’s normal\nunread and notification behavior. This does not force a notification or change\ntheir subscription or preferences. No effect on other recipients, DMs, or\ntop-level posts.\n\nFor example, a person who mentioned their bot in a Roam thread may want the\nusual notification when its answer arrives. A person who asked an agent to\npost an update to teammates on their behalf may not need another notification.\n"
-                  },
                   "threadKey": {
                     "type": "string",
                     "maxLength": 64,
@@ -332,7 +323,7 @@
                   },
                   "replyTimestamp": {
                     "type": "integer",
-                    "description": "Reply directly to a specific message by its timestamp. Unlike\n`threadTimestamp` (which threads a reply under a parent message),\n`replyTimestamp` posts a message that quotes the referenced one inline.\nAllowed anywhere in a DM or Multi-DM, and in a channel thread. When the\npost is a reply in a thread (`threadTimestamp`, or a `threadKey` already used\nfor a thread), it must be the timestamp of the thread's root or of another\nreply in that thread. The first use of a `threadKey` posts at the top level,\nso it can quote any top-level message in the chat. Text messages only: not\nsupported together with `blocks` or `poll`.\n"
+                    "description": "Reply directly to a specific message by its timestamp. Unlike\n`threadTimestamp` (which threads a reply under a parent message in a\ngroup), `replyTimestamp` is a direct reply used in DMs — which have no\nthreads — and within an existing channel thread. Text messages only:\nnot supported together with `blocks` or `poll`.\n"
                   },
                   "text": {
                     "type": "string",
@@ -361,10 +352,22 @@
                   },
                   "blocks": {
                     "type": "array",
-                    "maxItems": 10,
                     "description": "Array of [Block Kit](/docs/guides/block-kit) block objects for rich message formatting.\nCannot be combined with `text` or `items`. Maximum 10 blocks, 8,000 bytes total payload.\n",
                     "items": {
-                      "$ref": "#/components/schemas/Block"
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "header",
+                            "section",
+                            "context",
+                            "divider",
+                            "actions"
+                          ],
+                          "description": "The block type."
+                        }
+                      }
                     }
                   },
                   "color": {
@@ -383,8 +386,7 @@
                       "options": {
                         "type": "array",
                         "minItems": 2,
-                        "maxItems": 30,
-                        "description": "Poll answer options (at least 2, each 1–128 characters). From API\nversion `2026-11-12`, at most 30. Older `/v1` pins have no count limit.\n",
+                        "description": "Poll answer options (at least 2, each 1–128 characters).",
                         "items": {
                           "type": "string",
                           "maxLength": 128
@@ -404,11 +406,6 @@
                       "question",
                       "options"
                     ]
-                  },
-                  "idempotencyKey": {
-                    "type": "string",
-                    "maxLength": 64,
-                    "description": "A key that makes a retry safe. If your app already used this key to post in the same\nchat, nothing new is posted and the response describes the original message. Other\napps using the same key are unaffected. Keys are remembered for 90 days after their\nlast use.\n\nUse one key per message, and retry one request at a time: two requests sent at the\nsame moment can both post. When `idempotencyKey` is provided, the response is always\nsynchronous (equivalent to `sync: true`). Incompatible with `sendAt`.\n"
                   },
                   "sender": {
                     "$ref": "#/components/schemas/Sender"
@@ -467,15 +464,6 @@
                     "sender": {
                       "id": "support-bot"
                     }
-                  }
-                },
-                "replyWithNormalOwnerNotifications": {
-                  "summary": "Reply to a channel thread with normal owner notifications",
-                  "value": {
-                    "groupId": "88bebce7-6cbb-4666-96f9-5c02d73e6661",
-                    "threadTimestamp": 1760000123456789,
-                    "text": "The migration is complete.",
-                    "notifyOwner": true
                   }
                 },
                 "postWithThreadKey": {
@@ -597,7 +585,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- No destination specified (chatId, groupId, or userIds required)\n- Multiple destinations specified (only one allowed)\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` provided on a non-text message (`blocks` or `poll`)\n- `replyTimestamp` used outside a DM or a channel thread\n- `replyTimestamp` does not correspond to an existing message or, in a thread, to the thread's root or another reply in that thread\n- `sender.name` exceeds 128 characters\n- `sender.imageUrl` is not an absolute HTTP(S) URL, or (from `2026-08-25`) is not a Roam-hosted avatar URL\n- Personal access token provided a `sender` field (`access_mode_not_supported`)\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- An `assetId` was not found, not owned by your app, or not a file asset\n- An `assetId` is still processing — retry once its upload completes\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n- From `2026-11-12`, a poll has more than 30 options\n- `sendAt` not on a 15-minute UTC boundary, not in the future, more than 30 days ahead, or combined with `sync` / `poll` / `threadKey` / `replyTimestamp`\n",
+            "description": "Bad request. Common causes:\n- No destination specified (chatId, groupId, or userIds required)\n- Multiple destinations specified (only one allowed)\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` provided on a non-text message (`blocks` or `poll`)\n- `replyTimestamp` used outside a DM or a channel thread\n- `sender.name` exceeds 128 characters\n- `sender.imageUrl` is not an absolute HTTP(S) URL, or (from `2026-08-25`) is not a Roam-hosted avatar URL\n- Personal access token provided a `sender` field (`access_mode_not_supported`)\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- An `assetId` was not found, not owned by your app, or not a file asset\n- An `assetId` is still processing — retry once its upload completes\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive buttons sent without an Interactivity URL configured\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n- `sendAt` not on a 15-minute UTC boundary, not in the future, more than 30 days ahead, or combined with `sync` / `poll` / `threadKey` / `replyTimestamp`\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -777,7 +765,7 @@
                   },
                   "threadTimestamp": {
                     "type": "integer",
-                    "description": "Show the ephemeral message inside an existing thread instead of the\nmain chat view.\nThe value is not validated against an existing thread: pass a real\nthread's timestamp, or the message is keyed under a thread view the\nrecipient can never open and is effectively never seen.\n"
+                    "description": "Show the ephemeral message inside an existing thread instead of the\nmain channel view. Channels only — returns 400 in DMs and Multi-DMs.\nThe value is not validated against an existing thread: pass a real\nthread's timestamp, or the message is keyed under a thread view the\nrecipient can never open and is effectively never seen.\n"
                   },
                   "text": {
                     "type": "string",
@@ -854,7 +842,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- `text` missing (`missing_parameter`)\n- `chatId` or `userId` is not a UUID (`invalid_parameter`)\n- The target user is not a member of the chat (`user_not_in_chat`)\n- The channel's group is archived (`is_archived`)\n- `sender.name` exceeds 128 characters, or `sender.imageUrl` is not an absolute HTTP(S) URL, or (from `2026-08-25`) is not a Roam-hosted avatar URL (`invalid_parameter`)\n- Personal access token provided a `sender` field (`access_mode_not_supported`)\n",
+            "description": "Bad request. Common causes:\n- `text` missing (`missing_parameter`)\n- `chatId` or `userId` is not a UUID (`invalid_parameter`)\n- The target user is not a member of the chat (`user_not_in_chat`)\n- `threadTimestamp` used in a DM or Multi-DM (`invalid_parameter`)\n- The channel's group is archived (`is_archived`)\n- `sender.name` exceeds 128 characters, or `sender.imageUrl` is not an absolute HTTP(S) URL, or (from `2026-08-25`) is not a Roam-hosted avatar URL (`invalid_parameter`)\n- Personal access token provided a `sender` field (`access_mode_not_supported`)\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -1172,7 +1160,7 @@
                   },
                   "threadTimestamp": {
                     "type": "integer",
-                    "description": "Optional thread to reply within. Supported in channels, DMs and Multi-DMs."
+                    "description": "Optional thread to reply within."
                   },
                   "text": {
                     "type": "string",
@@ -1543,10 +1531,22 @@
                   },
                   "blocks": {
                     "type": "array",
-                    "maxItems": 10,
                     "description": "Array of [Block Kit](/docs/guides/block-kit) block objects for rich message formatting.\nCannot be combined with `text` or `items`. Maximum 10 blocks, 8,000 bytes total payload.\n",
                     "items": {
-                      "$ref": "#/components/schemas/Block"
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "header",
+                            "section",
+                            "context",
+                            "divider",
+                            "actions"
+                          ],
+                          "description": "The block type."
+                        }
+                      }
                     }
                   },
                   "color": {
@@ -1627,7 +1627,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Invalid chat ID\n- Invalid or missing `timestamp`\n- A `sender` field was provided — the sender is derived from the original message (see [Sender Profiles](/docs/guides/sender-profiles))\n- Both `text`/`items` and `blocks` provided (mutually exclusive)\n- An `assetId` was not found, not owned by your app, or not a file asset\n- An `assetId` is still processing — retry once its upload completes\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Bot does not own the message\n",
+            "description": "Bad request. Common causes:\n- Invalid chat ID\n- Invalid or missing `timestamp`\n- A `sender` field was provided — the sender is derived from the original message (see [Sender Profiles](/docs/guides/sender-profiles))\n- Both `text`/`items` and `blocks` provided (mutually exclusive)\n- An `assetId` was not found, not owned by your app, or not a file asset\n- An `assetId` is still processing — retry once its upload completes\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive buttons sent without an Interactivity URL configured\n- Invalid `color` value\n- Bot does not own the message\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -1855,449 +1855,13 @@
         }
       }
     },
-    "/mention.handle.set": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Set a personal bot's mention name",
-        "description": "Sets the name people type after `@` to mention this personal bot, and whether\nchat shows the bot by that name or attributes its posts to the owner.\n\nBy default a personal bot's messages are shown as the owner, with the app in\nparentheses (\"Klas (via Grok)\"). Pass `attributeToOwner: false` to present the\nbot by this mention name instead (\"Doof (for Klas)\"). The message is still\nauthored by the bot. Web and desktop read the choice from the bot's address, so\nchanging the name or the flag relabels messages the bot has already posted.\niOS and Android still show the owner-attributed row.\n\nOmit `attributeToOwner` to keep the current choice. A bot that has never\npresented as itself stays attributed to the owner. A bot that already presents\nas itself keeps doing so, and the visible name becomes the new `handle`.\n\nPass `attributeToOwner: true` to go back to attributing posts to the owner.\nThe app's configured display name is what appears in the parentheses; this\ncall does not rename the app.\n\nWhile the bot presents as itself, `sender.name` on\n[`/chat.post`](/docs/api/chat-post),\n[`/chat.postEphemeral`](/docs/api/chat-post-ephemeral), and\n[`/chat.startStream`](/docs/api/chat-start-stream) is not stored.\n`sender.imageUrl` still is. [`/chat.typing`](/docs/api/chat-typing) shows the\nmention name. See the [Sender Profiles guide](/docs/guides/sender-profiles).\n\nThe name is unique among this person's bots, compared without case. Another\nof their installs already using it returns 409 and changes nothing. Revoking\nthe install deletes the `@` name so another install can take it, and leaves\nthe label on messages already posted.\n\nOnly the install's root bot uses this name. A configured persona keeps its\nown name.\n\n**Access:** Personal only. Organization tokens are rejected with `403`\n`access_mode_not_supported`.\n\n**Required scope:** `webhook:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
-        "operationId": "mention.handle.set",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "handle": {
-                    "type": "string",
-                    "maxLength": 64,
-                    "description": "The name people type after `@`. Up to 64 characters. Spaces are\nallowed. Cannot be `all` or `MagicMinutes`, and cannot contain\nmention markup (`<!<`, `>!>`, or `|||`). Leading and trailing\nspaces are removed.\n"
-                  },
-                  "attributeToOwner": {
-                    "type": "boolean",
-                    "description": "When `false`, chat shows this mention name, with the owner as\nattribution. When `true`, chat shows the owner, with the app in\nparentheses. Omit the field to keep the current choice.\n"
-                  }
-                },
-                "required": [
-                  "handle"
-                ]
-              },
-              "examples": {
-                "presentAsBot": {
-                  "summary": "Present the bot by its mention name",
-                  "value": {
-                    "handle": "Doof",
-                    "attributeToOwner": false
-                  }
-                },
-                "renameKeepingChoice": {
-                  "summary": "Rename without changing how the bot is shown",
-                  "value": {
-                    "handle": "Roamer Simpson"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The mention name was saved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "handle": {
-                      "type": "string",
-                      "description": "The saved mention name."
-                    },
-                    "attributeToOwner": {
-                      "type": "boolean",
-                      "description": "`true` when chat attributes this bot's posts to the owner.\n`false` when chat shows the mention name with the owner as\nattribution.\n"
-                    }
-                  },
-                  "required": [
-                    "handle",
-                    "attributeToOwner"
-                  ]
-                },
-                "examples": {
-                  "presentingAsBot": {
-                    "summary": "The bot is shown as itself",
-                    "value": {
-                      "handle": "Doof",
-                      "attributeToOwner": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request. Common causes:\n- The body is not JSON (`invalid_json`)\n- `handle` is missing, empty, longer than 64 characters, reserved\n  (`all`, `MagicMinutes`), or contains mention markup (`invalid_parameter`)\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Presented invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Forbidden. Common causes:\n- An organization token was used (`access_mode_not_supported`)\n- The token lacks the `webhook:write` scope (`missing_scope`)\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "405": {
-            "description": "An unsupported method was requested.",
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "description": "Another of this person's bots already uses that mention name\n(`invalid_parameter`). The previous name is unchanged.\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/chat.markRead": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Mark chat read",
-        "description": "Marks a chat, or one thread in it, as read for the token's owner, up to and\nincluding the message at `timestamp`. The chat drops out of the owner's unread\nlist ([`chat.list`](/docs/api/chat-list) `isUnread`) once every message in it is\nat or before that point.\n\nPass the `timestamp` of the newest message you have read, as returned by\n[`chat.history`](/docs/api/chat-history). To mark a thread read, also pass the\nparent message's `threadTimestamp`; the main channel and each thread keep separate\nread positions.\n\nThe read position only moves forward. A `timestamp` at or before the current\nposition is accepted and changes nothing, so it is safe to retry and to call from\nseveral places. [`chat.markUnread`](/docs/api/chat-mark-unread) moves it back.\nReading a chat through the API never marks it read, so call this only when the\nowner wants the chat marked read.\n\nThe inbox updates within a few seconds of the `200`.\n\n**Access:** Personal only. Unread state belongs to a person, so the call acts on\nthe token **owner's** inbox, and the owner must be a member of the chat\n(`403` `not_in_chat` otherwise). Organization tokens (API keys and organization\nOAuth installs) do not keep unread state and are rejected with `403`\n`access_mode_not_supported`.\n\n**Required scope:** `chat:send_message` or `chat:write` (the same permission that\ngates sending a chat message)\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
-        "operationId": "chat.markRead",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "chatId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The chat to mark read."
-                  },
-                  "timestamp": {
-                    "type": "integer",
-                    "description": "Unix microseconds of the newest message read. Messages at or before\nit are marked read; later ones stay unread. Must not be in the future.\n"
-                  },
-                  "threadTimestamp": {
-                    "type": "integer",
-                    "description": "Timestamp of the parent message (Unix microseconds) to mark a thread\nread instead of the main channel.\n"
-                  }
-                },
-                "required": [
-                  "chatId",
-                  "timestamp"
-                ]
-              },
-              "examples": {
-                "markChatRead": {
-                  "summary": "Mark a chat read through a message",
-                  "value": {
-                    "chatId": "7be17589-4b9a-4524-bddb-ce60abea08e6",
-                    "timestamp": 1755723832718034
-                  }
-                },
-                "markThreadRead": {
-                  "summary": "Mark a thread read through a reply",
-                  "value": {
-                    "chatId": "7be17589-4b9a-4524-bddb-ce60abea08e6",
-                    "timestamp": 1755723900000000,
-                    "threadTimestamp": 1755723832718034
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The read position was updated, or was already at or past `timestamp`."
-          },
-          "400": {
-            "description": "Bad request. Common causes:\n- Missing or malformed `chatId`\n- `timestamp` missing, not positive, or in the future\n- Negative `threadTimestamp`\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Presented invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Forbidden. Common causes:\n- An organization token was used (`access_mode_not_supported`)\n- The token owner is not a member of this chat (`not_in_chat`)\n- The token lacks the `chat:send_message`/`chat:write` scope (`missing_scope`)\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "405": {
-            "description": "An unsupported method was requested.",
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/chat.markUnread": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Mark chat unread",
-        "description": "Marks a chat, or one thread in it, as unread for the token's owner, from the\nmessage at `timestamp` on. That message and every later one become unread, and\nearlier ones become read: the read position is set to just before `timestamp`,\nlike **Mark unread from here** in Roam. The chat shows as unread in the owner's\ninbox ([`chat.list`](/docs/api/chat-list) `isUnread`).\n\nPass the `timestamp` of the first message to mark unread, as returned by\n[`chat.history`](/docs/api/chat-history). To mark a whole chat or thread unread,\npass its newest message. To mark a thread, also pass the parent message's\n`threadTimestamp`; the main channel and each thread keep separate read positions.\n\nRepeating a call with the same `timestamp` changes nothing.\n[`chat.markRead`](/docs/api/chat-mark-read) moves the position forward again.\nReading a chat through the API never changes its read position, so call this only\nwhen the owner wants the chat marked unread.\n\nThe inbox updates within a few seconds of the `200`.\n\n**Access:** Personal only. Unread state belongs to a person, so the call acts on\nthe token **owner's** inbox, and the owner must be a member of the chat\n(`403` `not_in_chat` otherwise). Organization tokens (API keys and organization\nOAuth installs) do not keep unread state and are rejected with `403`\n`access_mode_not_supported`.\n\n**Required scope:** `chat:send_message` or `chat:write` (the same permission that\ngates sending a chat message)\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
-        "operationId": "chat.markUnread",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "chatId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The chat to mark unread."
-                  },
-                  "timestamp": {
-                    "type": "integer",
-                    "description": "Unix microseconds of the first message to mark unread. It and every\nlater message become unread; earlier ones become read. Must not be in\nthe future.\n"
-                  },
-                  "threadTimestamp": {
-                    "type": "integer",
-                    "description": "Timestamp of the parent message (Unix microseconds) to mark a thread\nunread instead of the main channel.\n"
-                  }
-                },
-                "required": [
-                  "chatId",
-                  "timestamp"
-                ]
-              },
-              "examples": {
-                "markChatUnread": {
-                  "summary": "Mark a chat unread from a message",
-                  "value": {
-                    "chatId": "7be17589-4b9a-4524-bddb-ce60abea08e6",
-                    "timestamp": 1755723832718034
-                  }
-                },
-                "markThreadUnread": {
-                  "summary": "Mark a thread unread from a reply",
-                  "value": {
-                    "chatId": "7be17589-4b9a-4524-bddb-ce60abea08e6",
-                    "timestamp": 1755723900000000,
-                    "threadTimestamp": 1755723832718034
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The read position was set to just before `timestamp`."
-          },
-          "400": {
-            "description": "Bad request. Common causes:\n- Missing or malformed `chatId`\n- `timestamp` missing, not positive, or in the future\n- Negative `threadTimestamp`\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Presented invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Forbidden. Common causes:\n- An organization token was used (`access_mode_not_supported`)\n- The token owner is not a member of this chat (`not_in_chat`)\n- The token lacks the `chat:send_message`/`chat:write` scope (`missing_scope`)\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "405": {
-            "description": "An unsupported method was requested.",
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/chat.thread.subscribe": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Subscribe to thread",
-        "description": "Subscribes the token's owner to a thread. The thread appears in the owner's\nThreads list, and new replies are unread for them and notify them, as if they\nhad followed the thread in Roam.\n\nName the thread by its chat and `threadTimestamp`, the timestamp of the parent\nmessage as returned by [`chat.history`](/docs/api/chat-history). A reply's\ntimestamp is rejected with `404` `message_not_found`. The parent does not need\nany replies yet, and a thread whose parent was deleted can still be named this\nway.\n\nSubscribing does not change what the owner has read: replies they have not read\nstay unread. Subscribing to a thread the owner already follows is accepted and\nchanges nothing.\n\n**Access:** Personal only. Thread subscriptions belong to a person, so the call\nacts for the token **owner**, and the owner must be a member of the chat\n(`403` `not_in_chat` otherwise). Organization tokens (API keys and organization\nOAuth installs) are rejected with `403` `access_mode_not_supported`.\n\n**Required scope:** `chat:send_message` or `chat:write` (the same permission that\ngates sending a chat message)\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
-        "operationId": "chat.thread.subscribe",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "chatId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The chat the thread is in."
-                  },
-                  "threadTimestamp": {
-                    "type": "integer",
-                    "description": "Timestamp of the thread's parent message (Unix microseconds)."
-                  }
-                },
-                "required": [
-                  "chatId",
-                  "threadTimestamp"
-                ]
-              },
-              "examples": {
-                "subscribe": {
-                  "summary": "Subscribe to a thread",
-                  "value": {
-                    "chatId": "7be17589-4b9a-4524-bddb-ce60abea08e6",
-                    "threadTimestamp": 1755723832718034
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The owner is subscribed to the thread."
-          },
-          "400": {
-            "description": "Bad request. Common causes:\n- Missing or malformed `chatId`\n- `threadTimestamp` missing or not positive\n- The chat does not support threads\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Presented invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Forbidden. Common causes:\n- An organization token was used (`access_mode_not_supported`)\n- The token owner is not a member of this chat (`not_in_chat`)\n- The token lacks the `chat:send_message`/`chat:write` scope (`missing_scope`)\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "No top-level message at `threadTimestamp` in this chat (`message_not_found`).",
-            "$ref": "#/components/responses/Error"
-          },
-          "405": {
-            "description": "An unsupported method was requested.",
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/chat.thread.unsubscribe": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Unsubscribe from thread",
-        "description": "Unsubscribes the token's owner from a thread. The thread leaves the owner's\nThreads list, and new replies no longer notify them. A later reply that\nmentions the owner, or one posted by them or their personal bot (including\nthrough the same token), subscribes them again.\n\nName the thread by its chat and `threadTimestamp`, the timestamp of the parent\nmessage as returned by [`chat.history`](/docs/api/chat-history). A reply's\ntimestamp is rejected with `404` `message_not_found`. A thread whose parent was\ndeleted can still be named this way. Unsubscribing from a thread the owner does\nnot follow is accepted and changes nothing.\n\n**Access:** Personal only. Thread subscriptions belong to a person, so the call\nacts for the token **owner**, and the owner must be a member of the chat\n(`403` `not_in_chat` otherwise). Organization tokens (API keys and organization\nOAuth installs) are rejected with `403` `access_mode_not_supported`.\n\n**Required scope:** `chat:send_message` or `chat:write` (the same permission that\ngates sending a chat message)\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
-        "operationId": "chat.thread.unsubscribe",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "chatId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The chat the thread is in."
-                  },
-                  "threadTimestamp": {
-                    "type": "integer",
-                    "description": "Timestamp of the thread's parent message (Unix microseconds)."
-                  }
-                },
-                "required": [
-                  "chatId",
-                  "threadTimestamp"
-                ]
-              },
-              "examples": {
-                "unsubscribe": {
-                  "summary": "Unsubscribe from a thread",
-                  "value": {
-                    "chatId": "7be17589-4b9a-4524-bddb-ce60abea08e6",
-                    "threadTimestamp": 1755723832718034
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The owner is not subscribed to the thread."
-          },
-          "400": {
-            "description": "Bad request. Common causes:\n- Missing or malformed `chatId`\n- `threadTimestamp` missing or not positive\n- The chat does not support threads\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Presented invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Forbidden. Common causes:\n- An organization token was used (`access_mode_not_supported`)\n- The token owner is not a member of this chat (`not_in_chat`)\n- The token lacks the `chat:send_message`/`chat:write` scope (`missing_scope`)\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "No top-level message at `threadTimestamp` in this chat (`message_not_found`).",
-            "$ref": "#/components/responses/Error"
-          },
-          "405": {
-            "description": "An unsupported method was requested.",
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "description": "An internal error occurred."
-          }
-        }
-      }
-    },
     "/chat.history": {
       "get": {
         "tags": [
           "Chat"
         ],
         "summary": "Get chat messages",
-        "description": "List messages in a chat, filtered by date range (after/before).\n\nMessages with `contentType` of `text`, `voice`, or `poll` are returned. System messages and other content types are excluded.\n\n**Specify ONE of the following:**\n- `chatId` - Fetch from an existing chat by its ID\n- `groupId` - Fetch from a group chat\n- `userIds` - Fetch from a DM or Multi-DM with the specified users.\n\nYou must specify exactly one destination. Specifying multiple (e.g., both `chatId` and `groupId`) will return a 400 error.\n\nThe ordering of results depends on `ascending` and `after`:\n\n- `ascending=true` sorts in forward chronological order (oldest first).\n  `ascending=false` sorts in reverse chronological order (newest first),\n  even when `after` is specified.\n\n- When `ascending` is omitted and `after` is not specified, the most recent\n  messages are returned in reverse chronological order. This is equivalent\n  to specifying `before` as NOW and leaving `after` unspecified.\n\n- When `ascending` is omitted and `after` is specified, the results are\n  sorted in forward chronological order.\n\nSend the same `ascending` value on every page. The cursor marks where to\nresume, not which direction to sort.\n\nEither dates or datetimes may be specified. Date-only inputs (`YYYY-MM-DD`)\nare interpreted in the caller's timezone (see\n[Timezone handling](/docs/guides/migration-v0-to-v1#timezone-handling)).\n\n**Access:** Organization tokens need to be a **member** of the chat\n(`403` `not_in_chat` otherwise). Personal tokens can read any chat the\nowner can, including public groups in their roam they have not joined.\nFull membership matrix: [Chat](/docs/guides/chat).\n\n**Required scope:** `chat:history`\n\nEvery returned sender includes `userId` plus `userType`. The ID resolves\nthrough [`user.info`](/docs/api/user-info) with the same credentials.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "List messages in a chat, filtered by date range (after/before).\n\nMessages with `contentType` of `text`, `voice`, or `poll` are returned. System messages and other content types are excluded.\n\n**Specify ONE of the following:**\n- `chatId` - Fetch from an existing chat by its ID\n- `groupId` - Fetch from a group chat\n- `userIds` - Fetch from a DM or Multi-DM with the specified users\n\nYou must specify exactly one destination. Specifying multiple (e.g., both `chatId` and `groupId`) will return a 400 error.\n\nThe ordering of results depends on `ascending` and `after`:\n\n- `ascending=true` sorts in forward chronological order (oldest first).\n  `ascending=false` sorts in reverse chronological order (newest first),\n  even when `after` is specified.\n\n- When `ascending` is omitted and `after` is not specified, the most recent\n  messages are returned in reverse chronological order. This is equivalent\n  to specifying `before` as NOW and leaving `after` unspecified.\n\n- When `ascending` is omitted and `after` is specified, the results are\n  sorted in forward chronological order.\n\nSend the same `ascending` value on every page. The cursor marks where to\nresume, not which direction to sort.\n\nEither dates or datetimes may be specified. Date-only inputs (`YYYY-MM-DD`)\nare interpreted in the caller's timezone (see\n[Timezone handling](/docs/guides/migration-v0-to-v1#timezone-handling)).\n\n**Access:** Organization tokens need to be a **member** of the chat\n(`403` `not_in_chat` otherwise). Personal tokens can read any chat the\nowner can, including public groups in their roam they have not joined.\nFull membership matrix: [Chat](/docs/guides/chat).\n\n**Required scope:** `chat:history`\n\nEvery returned sender includes `userId` plus `userType`. The ID resolves\nthrough [`user.info`](/docs/api/user-info) with the same credentials.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "chat.history",
         "security": [
           {
@@ -2415,7 +1979,7 @@
                     "chatId": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "The chat ID. Absent when `userIds` names a DM that has not started."
+                      "description": "The chat ID"
                     },
                     "nextCursor": {
                       "type": "string",
@@ -2497,7 +2061,7 @@
           "Chat"
         ],
         "summary": "Search chat messages",
-        "description": "Full-text search over the caller's accessible messages. Returns\nfull-fidelity messages (text, items, voice, polls, blocks, and\nmentions), hydrated through the same pipeline as\n[`/chat.history`](/docs/api/chat-history).\n\nAll fields are optional. With no parameters, the most recent messages\nacross all chat types (DMs, multi-DMs, group chats) are returned in\nreverse chronological order.\n\n**Sort:** When omitted and `query` is empty, results are sorted\nchronologically (newest first), since relevance scoring is meaningless\nwithout search terms. Pass `sort: recent` to force chronological order\neven with a text query.\n\n**Date filters:** `before` and `after` accept `YYYY-MM-DD`. Dates are\ninterpreted in the caller's timezone (see\n[Timezone handling](/docs/guides/migration-v0-to-v1#timezone-handling)).\n\n**Access:** Organization and Personal.\n\n- **Personal tokens** search chats the owner can read, including public\n  groups in their roam they have not joined.\n- **Organization tokens** search chats the bot is a **member** of,\n  plus unjoined **public** groups in the bot's roam (Slack\n  `search:read.public`). Private groups the bot is not in are excluded.\n  [`/chat.history`](/docs/api/chat-history) stays membership-only.\n\nFull membership matrix: [Chat](/docs/guides/chat).\n\n**Required scope:** `chat:history`\n\nEvery returned sender includes `userId` plus `userType`. The ID resolves\nthrough [`user.info`](/docs/api/user-info) with the same credentials.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Full-text search over the caller's accessible messages. Returns\nfull-fidelity messages — text, items, voice, polls, blocks, and\nmentions — hydrated through the same pipeline as\n[`/chat.history`](/docs/api/chat-history).\n\nAll fields are optional. With no parameters, the most recent messages\nacross all chat types (DMs, multi-DMs, group chats) are returned in\nreverse chronological order.\n\n**Sort:** When omitted and `query` is empty, results are sorted\nchronologically (newest first), since relevance scoring is meaningless\nwithout search terms. Pass `sort: recent` to force chronological order\neven with a text query.\n\n**Date filters:** `before` and `after` accept `YYYY-MM-DD`. Dates are\ninterpreted in the caller's timezone (see\n[Timezone handling](/docs/guides/migration-v0-to-v1#timezone-handling)).\n\n**Access:** Organization and Personal.\n\n- **Personal tokens** search chats the owner can read, including public\n  groups in their roam they have not joined.\n- **Organization tokens** search chats the bot is a **member** of,\n  plus unjoined **public** groups in the bot's roam (Slack\n  `search:read.public`). Private groups the bot is not in are excluded.\n  [`/chat.history`](/docs/api/chat-history) stays membership-only.\n\nFull membership matrix: [Chat](/docs/guides/chat).\n\n**Required scope:** `chat:history`\n\nEvery returned sender includes `userId` plus `userType`. The ID resolves\nthrough [`user.info`](/docs/api/user-info) with the same credentials.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "chat.search",
         "security": [
           {
@@ -2564,11 +2128,10 @@
                       "enum": [
                         "channel",
                         "teamRoam",
-                        "address",
-                        "meetingChannel"
+                        "address"
                       ]
                     },
-                    "description": "Restrict to specific chat types. Defaults to all types:\nchannels, all-hands team Roam groups, DMs (`address`), and\nmeeting channels (`meetingChannel`).\n"
+                    "description": "Restrict to specific chat types. Defaults to all types\n(channels, all-hands \"team Roam\" groups, and DMs).\n"
                   },
                   "excludeChatIds": {
                     "type": "array",
@@ -2596,16 +2159,16 @@
                   },
                   "expand": {
                     "type": "string",
-                    "description": "Comma-separated fields to expand. Supported: `addresses`,\nwhich includes an `addresses` map resolving the sender\n(`userId`) and mentioned IDs on each message to their\ndisplay info.\n"
+                    "description": "Comma-separated fields to expand. Supported: `addresses` —\ninclude an `addresses` map resolving the sender (`userId`) and\nmentioned IDs on each message to their display info.\n"
                   },
                   "limit": {
                     "type": "integer",
-                    "maximum": 100,
-                    "description": "Number of messages per page (max 100). When omitted, API version\n`2026-12-01` and newer return 20. Older pins return 50. Sets\nthe page size on the first call. A `cursor` keeps the size it\nwas created with, so `limit` on a later page is ignored.\n"
+                    "maximum": 200,
+                    "description": "Number of messages per page (max 200)."
                   },
                   "cursor": {
                     "type": "string",
-                    "description": "Opaque pagination cursor from a previous response's `nextCursor`.\nThe cursor stores its own page size.\n"
+                    "description": "Opaque pagination cursor from a previous response's `nextCursor`."
                   }
                 }
               },
@@ -2673,20 +2236,14 @@
                       "text": "Let's review the Q2 roadmap on Friday."
                     }
                   ],
-                  "nextCursor": "YzE6ZXlKbWNtOXRJam95TUN3aWMybDZaU0k2TWpCOQ=="
+                  "nextCursor": "YzE6MTc2NTYwMjQ3NDc2MDAzMjoyOTUxNTVhZS03ZGY1"
                 }
               }
             }
           },
           "400": {
-            "description": "Bad request. Fix the named field and send the request again.\n- `chatTypes`, `has`, `sort`, `before`, `after`, `from`, `with`, `excludeChatIds`, or `excludeUserIds` is not a value this route accepts (`invalid_arguments`). `chatTypes` is `channel`, `teamRoam`, `address`, or `meetingChannel`. `has` is `mention` or `item`. `sort` is `relevant` or `recent`. Dates are `YYYY-MM-DD`. `excludeChatIds` and `excludeUserIds` are UUIDs. `from` and `with` are email addresses.\n- `limit` above 100 is `invalid_parameter`. A `limit` below 1 is treated as omitted, which uses the version's default page size.\n- `cursor` was not issued by this server (`invalid_cursor`). Omit `cursor` and start from the first page.\n",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "description": "Bad request. Common causes:\n- Invalid `chatTypes` value\n- Invalid `excludeChatIds` or `excludeUserIds` (must be UUIDs)\n- Invalid `before`/`after` date format\n- Invalid `from`/`with` email addresses\n- Invalid `sort` value\n",
+            "$ref": "#/components/responses/Error"
           },
           "401": {
             "description": "Presented invalid authentication credentials.",
@@ -2943,7 +2500,7 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "No message exists at the given timestamp, or `userIds` names a DM that has not started. For thread replies, include `threadTimestamp`.",
+            "description": "No message exists at the given timestamp. For thread replies, include `threadTimestamp`.",
             "$ref": "#/components/responses/Error"
           },
           "405": {
@@ -3418,7 +2975,7 @@
           "Chat"
         ],
         "summary": "Create a file upload",
-        "description": "Create a file asset and get back a self-describing instruction for\nuploading its bytes — the JSON-friendly way to attach a file (image, PDF,\ndocument, …) to a message, supply media for a story, host an avatar\nimage, or upload workspace emoji. Unlike [`/item.upload`](/docs/api/item-upload), which takes raw\nbytes in the request body, every caller-visible step here is JSON in /\nJSON out (so it can be driven from MCP and other tool-calling clients),\nand the file bytes never pass through this API.\n\n**Flow:**\n1. `POST /asset.create` with the file `name` (include the extension, e.g.\n   `photo.png`) and, if known, its `size` in bytes. For stories, also pass\n   `purpose: \"story\"`. For avatars, pass `purpose: \"avatar\"` and `size`\n   (max 10 MiB). For workspace emoji, pass `purpose: \"emoji\"` and `size`\n   (max 5 MiB). The response\n   is an upload instruction: `assetId`, `uploadUrl`, `uploadMethod`, and\n   `uploadHeaders`. Avatar responses also include `imageUrl`.\n2. Upload the raw bytes in a **single request**: use `uploadMethod` (a\n   `POST`) against `uploadUrl`, send every header from `uploadHeaders`\n   verbatim, and put the file in the request body. Send the headers exactly\n   as given — they authorize the upload and select the single-request\n   upload protocol; omitting any will cause the upload to fail.\n3. Processing (thumbnails, previews, 512×512 WebP for avatars) happens\n   automatically once the bytes land. There is no separate \"complete\" call.\n4. Once the asset is ready, use it:\n   - `purpose: \"file\"` (default) — attach via `assetIds` on\n     [`/chat.post`](/docs/api/chat-post) or\n     [`/chat.update`](/docs/api/chat-update)\n   - `purpose: \"story\"` — post via [`/story.post`](/docs/api/story-post)\n   - `purpose: \"avatar\"` — pass `imageUrl` as `sender.imageUrl` on\n     [`/chat.post`](/docs/api/chat-post) (and related send endpoints), or\n     as `hosts[].imageUrl` on\n     [`/onair.event.create`](/docs/onair-api/onair-event-create) /\n     [`/onair.event.update`](/docs/onair-api/onair-event-update)\n   - `purpose: \"emoji\"` — register via [`/emoji.create`](/docs/api/emoji-create)\n\nA freshly-uploaded asset may take a few seconds to process (videos take\nlonger). Chat and story endpoints that consume the asset return a 400 with\na \"still processing\" message until processing completes. Avatar `imageUrl`\n404s until the image is ready — wait a moment after the upload returns\nbefore posting it.\n\nThe `uploadUrl` is short-lived. If it expires, call `asset.create` for fresh\nupload instructions. The upload service has a general 5 GiB ceiling.\n`asset.create` requires a declared size of at most 10 MiB for `avatar`\nor 5 MiB for `emoji`.\n\n## Purposes\n\n| Purpose | Use | Access |\n|---------|-----|--------|\n| `file` (default) | Chat message attachments | Organization and Personal |\n| `story` | Story media (photo or video) | Personal only |\n| `avatar` | `sender.imageUrl` and On-Air `hosts.imageUrl` | Organization and Personal |\n| `emoji` | Workspace emoji registered with `emoji.create` | Personal only |\n\nFor workspace emoji, small square PNG, JPEG, or GIF source images work\nbest. Roam converts the image to WebP and scales it to fit within\n256 × 256 pixels. Animations require frame timing and may use up to\n255 frames and 10 seconds per loop.\n\nStory assets are owned by the authenticated user (stories are posted as you,\nnot as a bot) and expire about 48 hours after creation. Because the media\nmust outlive the story's 24-hour lifetime, call\n[`/story.post`](/docs/api/story-post) within about 23 hours of creating the\nasset; after that the asset is rejected and a new one must be created.\n\nAvatar assets are public 512×512 WebP images. They do not expire. From\nAPI version `2026-08-25`, `sender.imageUrl` and On-Air `hosts.imageUrl`\nmust be a Roam-hosted avatar URL (this `imageUrl`, or a legacy\n`/card-images/` or `/photos/people/` URL). Third-party image URLs return\n400. See [API Versioning](/docs/guides/api-versioning) and\n[Sender Profiles](/docs/guides/sender-profiles).\n\n**Access:** Organization and Personal. `purpose: \"story\"` and `purpose: \"emoji\"` are Personal only.\n\n**Required scope:** `item:write` for `purpose: \"file\"`; `chat:send_message`\nor `chat:write` for `purpose: \"story\"`; any of `item:write`,\n`chat:send_message`, `chat:write`, or `onair:write` for `purpose: \"avatar\"`;\n`emoji:write` for `purpose: \"emoji\"` with Personal OAuth. Emoji uploads are included with Personal Access Tokens.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Create a file asset and get back a self-describing instruction for\nuploading its bytes — the JSON-friendly way to attach a file (image, PDF,\ndocument, …) to a message, supply media for a story, or host an avatar\nimage. Unlike [`/item.upload`](/docs/api/item-upload), which takes raw\nbytes in the request body, every caller-visible step here is JSON in /\nJSON out (so it can be driven from MCP and other tool-calling clients),\nand the file bytes never pass through this API.\n\n**Flow:**\n1. `POST /asset.create` with the file `name` (include the extension, e.g.\n   `photo.png`) and, if known, its `size` in bytes. For stories, also pass\n   `purpose: \"story\"`. For avatars, pass `purpose: \"avatar\"` and `size`\n   (max 10 MiB). The response\n   is an upload instruction: `assetId`, `uploadUrl`, `uploadMethod`, and\n   `uploadHeaders`. Avatar responses also include `imageUrl`.\n2. Upload the raw bytes in a **single request**: use `uploadMethod` (a\n   `POST`) against `uploadUrl`, send every header from `uploadHeaders`\n   verbatim, and put the file in the request body. Send the headers exactly\n   as given — they authorize the upload and select the single-request\n   upload protocol; omitting any will cause the upload to fail.\n3. Processing (thumbnails, previews, 512×512 WebP for avatars) happens\n   automatically once the bytes land. There is no separate \"complete\" call.\n4. Once the asset is ready, use it:\n   - `purpose: \"file\"` (default) — attach via `assetIds` on\n     [`/chat.post`](/docs/api/chat-post) or\n     [`/chat.update`](/docs/api/chat-update)\n   - `purpose: \"story\"` — post via [`/story.post`](/docs/api/story-post)\n   - `purpose: \"avatar\"` — pass `imageUrl` as `sender.imageUrl` on\n     [`/chat.post`](/docs/api/chat-post) (and related send endpoints), or\n     as `hosts[].imageUrl` on\n     [`/onair.event.create`](/docs/onair-api/onair-event-create) /\n     [`/onair.event.update`](/docs/onair-api/onair-event-update)\n\nA freshly-uploaded asset may take a few seconds to process (videos take\nlonger). Chat and story endpoints that consume the asset return a 400 with\na \"still processing\" message until processing completes. Avatar `imageUrl`\n404s until the image is ready — wait a moment after the upload returns\nbefore posting it.\n\nThe `uploadUrl` is short-lived; if it expires, call `asset.create` again for\na fresh instruction. Maximum file size is 5 GiB for `file` / `story`, and\n10 MiB for `avatar`.\n\n## Purposes\n\n| Purpose | Use | Access |\n|---------|-----|--------|\n| `file` (default) | Chat message attachments | Organization and Personal |\n| `story` | Story media (photo or video) | Personal only |\n| `avatar` | `sender.imageUrl` and On-Air `hosts.imageUrl` | Organization and Personal |\n\nStory assets are owned by the authenticated user (stories are posted as you,\nnot as a bot) and expire about 48 hours after creation. Because the media\nmust outlive the story's 24-hour lifetime, call\n[`/story.post`](/docs/api/story-post) within about 23 hours of creating the\nasset; after that the asset is rejected and a new one must be created.\n\nAvatar assets are public 512×512 WebP images. They do not expire. From\nAPI version `2026-08-25`, `sender.imageUrl` and On-Air `hosts.imageUrl`\nmust be a Roam-hosted avatar URL (this `imageUrl`, or a legacy\n`/card-images/` or `/photos/people/` URL). Third-party image URLs return\n400. See [API Versioning](/docs/guides/api-versioning) and\n[Sender Profiles](/docs/guides/sender-profiles).\n\n**Access:** Organization and Personal. `purpose: \"story\"` is Personal only.\n\n**Required scope:** `item:write` for `purpose: \"file\"`; `chat:send_message`\nor `chat:write` for `purpose: \"story\"`; any of `item:write`,\n`chat:send_message`, `chat:write`, or `onair:write` for `purpose: \"avatar\"`.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "asset.create",
         "security": [
           {
@@ -3438,17 +2995,16 @@
                   },
                   "size": {
                     "type": "integer",
-                    "description": "Declared file size in bytes, if known. Maximum 5 GiB.\nRequired for `purpose: \"avatar\"` (maximum 10 MiB) and\n`purpose: \"emoji\"` (maximum 5 MiB).\n"
+                    "description": "File size in bytes, if known. The true size is enforced\nserver-side during the upload. Maximum 5 GiB. Required for\n`purpose: \"avatar\"` (maximum 10 MiB).\n"
                   },
                   "purpose": {
                     "type": "string",
                     "enum": [
                       "file",
                       "story",
-                      "avatar",
-                      "emoji"
+                      "avatar"
                     ],
-                    "description": "What the asset will be used for. `file` (default) for chat\nmessage attachments; `story` for story media (Personal tokens\nonly); `avatar` for `sender.imageUrl` and On-Air host photos;\n`emoji` for workspace emoji (Personal tokens only).\n"
+                    "description": "What the asset will be used for. `file` (default) for chat\nmessage attachments; `story` for story media (Personal tokens\nonly); `avatar` for `sender.imageUrl` and On-Air host photos.\n"
                   }
                 },
                 "required": [
@@ -3478,14 +3034,6 @@
                     "size": 48291,
                     "purpose": "avatar"
                   }
-                },
-                "emoji_image": {
-                  "summary": "Workspace emoji image",
-                  "value": {
-                    "name": "party-blob.gif",
-                    "size": 12540,
-                    "purpose": "emoji"
-                  }
                 }
               }
             }
@@ -3502,7 +3050,7 @@
                     "assetId": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "ID of the created asset. Pass it to chat.post / chat.update\nvia `assetIds`, or to story.post or emoji.create once the upload completes.\n"
+                      "description": "ID of the created asset. Pass it to chat.post / chat.update\nvia `assetIds`, or to story.post, once the upload completes.\n"
                     },
                     "uploadUrl": {
                       "type": "string",
@@ -3568,7 +3116,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- `name` missing or too long\n- `size` negative or larger than 5 GiB, or missing / larger than\n  10 MiB for `avatar` or 5 MiB for `emoji`\n- Unknown `purpose`\n- Malformed JSON body\n",
+            "description": "Bad request. Common causes:\n- `name` missing or too long\n- `size` negative or larger than 5 GiB, or missing / larger than\n  10 MiB for `avatar`\n- Unknown `purpose`\n- Malformed JSON body\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -3576,7 +3124,7 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Forbidden. `purpose: \"story\"` or `purpose: \"emoji\"` was used with an\nOrganization credential (`access_mode_not_supported`),\nor the token lacks the required scope (`item:write` for file assets;\n`chat:send_message` / `chat:write` for story assets; `item:write` /\n`chat:send_message` / `chat:write` / `onair:write` for avatar assets;\n`emoji:write` for emoji assets with Personal OAuth).\n",
+            "description": "Forbidden. `purpose: \"story\"` was used with an organization token\n(`access_mode_not_supported`; stories require a personal access token),\nor the token lacks the required scope (`item:write` for file assets;\n`chat:send_message` / `chat:write` for story assets; `item:write` /\n`chat:send_message` / `chat:write` / `onair:write` for avatar assets).\n",
             "$ref": "#/components/responses/Error"
           },
           "405": {
@@ -3585,211 +3133,6 @@
           },
           "500": {
             "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/emoji.list": {
-      "get": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "List workspace emoji",
-        "operationId": "emoji.list",
-        "description": "List the emoji registered in the credential's workspace in shortcode order.\n\n**Access:** Organization and Personal.\n\n**Required scope:** `emoji:read` for OAuth and API keys. Listing is included with Personal Access Tokens.\n",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Page size. Values above 100 are capped at 100.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 10
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "The `nextCursor` value from a previous page.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Page of workspace emoji. An empty workspace returns an empty array.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "emoji": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Emoji"
-                      }
-                    },
-                    "nextCursor": {
-                      "type": "string",
-                      "description": "Cursor for the next page. Omitted on the last page."
-                    }
-                  },
-                  "required": [
-                    "emoji"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid pagination parameter.",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "The OAuth credential or API key lacks `emoji:read`.",
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/emoji.create": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Create workspace emoji",
-        "operationId": "emoji.create",
-        "description": "Register an uploaded image under a shortcode in the credential's workspace.\nCreate the upload with [`/asset.create`](/docs/api/asset-create) and\n`purpose: \"emoji\"`. Send the image to the returned upload URL using the\nreturned method and headers, then register the processed asset here.\nThe asset must belong to the authenticated member. A repeat with the same\nname and asset returns the existing emoji.\n\n**Access:** Personal credentials for workspace members.\n\n**Required scope:** `emoji:write` for Personal OAuth. Creation is included with Personal Access Tokens.\n",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "pattern": "^[0-9+_a-z-]{1,32}$",
-                    "description": "Shortcode without surrounding colons. Built-in names are reserved.",
-                    "example": "party_blob"
-                  },
-                  "assetId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "ID from an upload created with `purpose: \"emoji\"`."
-                  }
-                },
-                "required": [
-                  "name",
-                  "assetId"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Emoji registered.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Emoji"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input, incompatible asset, or upload processing has not finished or failed. Retry if the upload is still processing.",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "The credential lacks Personal workspace access, or the OAuth credential lacks `emoji:write`.",
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "The asset is missing or belongs to another user or account.",
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "description": "The shortcode or asset is already registered to a different emoji.",
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/emoji.delete": {
-      "post": {
-        "tags": [
-          "Chat"
-        ],
-        "summary": "Delete workspace emoji",
-        "operationId": "emoji.delete",
-        "description": "Delete a workspace emoji and its image. The creator or a workspace admin\ncan delete it. The workspace comes from the credential.\n\n**Access:** Personal credentials.\n\n**Required scope:** `emoji:write` for Personal OAuth. Personal Access Tokens can delete emoji created by their owner. Account admins can delete any emoji in the credential's workspace.\n",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "Emoji ID from `emoji.list` or `emoji.create`."
-                  }
-                },
-                "required": [
-                  "id"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Emoji deleted."
-          },
-          "400": {
-            "description": "Missing or invalid emoji ID.",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "description": "Invalid authentication credentials.",
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "The caller lacks permission to delete this emoji, or the OAuth credential lacks `emoji:write`.",
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "The emoji is absent from the credential's workspace.",
-            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -4500,7 +3843,7 @@
           "Users"
         ],
         "summary": "Set a user's status bubble",
-        "description": "Replaces the shared UI/API thought bubble. Omitted or null ttlSeconds defaults to 86400; integers from 300 through 86400 are accepted. Durations below 5 minutes or above 24 hours are rejected. Automatic map removal can take up to about a minute after expiration. Repeating set refreshes expiration. Sending expiresAt is rejected.\n\nSee [Status bubbles](/docs/guides/user-status-bubble).\n\n**Access:** Organization and Personal. Organization credentials may target an active user in the workspace. Personal OAuth and PATs may target only their owner. The workspace comes from the token.\n\n**Required scope:** `user:write.statusBubble`. PATs skip the scope check; personal OAuth requires the scope.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Replaces the shared UI/API thought bubble. Text is trimmed and limited to 1–20 Unicode code points. Omitted or null ttlSeconds defaults to 86400; integers from 300 through 86400 are accepted. Durations below 5 minutes or above 24 hours are rejected. Automatic map removal can take up to about a minute after expiration. Repeating set refreshes expiration. Sending expiresAt is rejected.\n\nSee [Status bubbles](/docs/guides/user-status-bubble).\n\n**Access:** Organization and Personal. Organization credentials may target an active user in the workspace. Personal OAuth and PATs may target only their owner. The workspace comes from the token.\n\n**Required scope:** `user:write.statusBubble`. PATs skip the scope check; personal OAuth requires the scope.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "user.statusBubble.set",
         "security": [
           {
@@ -4520,7 +3863,7 @@
                   },
                   "text": {
                     "type": "string",
-                    "description": "Must contain 1–20 characters after trimming and resolving workspace emoji shortcodes such as `:party_blob:`. Resolved shortcodes and full `:name::fileId:` tokens count as one each. Unknown shortcodes stay as text. Other text counts by Unicode code point.\n"
+                    "description": "Text to trim and store. Must contain 1–20 Unicode code points after trimming. Blank text is rejected."
                   },
                   "ttlSeconds": {
                     "type": "integer",
@@ -4569,7 +3912,7 @@
             }
           },
           "400": {
-            "description": "Missing userId or text (missing_parameter), blank or overlong text or TTL outside 300–86400 (invalid_parameter), malformed JSON or wrong field types (invalid_json), or supplied expiresAt or an invalid custom emoji asset reference (invalid_arguments).",
+            "description": "Missing userId or text (missing_parameter), blank or overlong text or TTL outside 300–86400 (invalid_parameter), malformed JSON or wrong field types (invalid_json), or supplied expiresAt (invalid_arguments).",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -4861,7 +4204,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Missing `userId`, `externalId`, `display.emoji`, or `display.title`\n- `userId` is not a UUID, tagged ID, or ASCII email\n- `display.emoji` is invalid or the shortcode is unknown in the workspace\n- `externalId` longer than 128 code points, or display fields over their caps\n- `display.color` not in the curated palette\n- `ttlSeconds` and `expiresAt` both sent (`invalid_arguments`)\n- `ttlSeconds` not positive, or `expiresAt` in the past\n",
+            "description": "Bad request. Common causes:\n- Missing `userId`, `externalId`, `display.emoji`, or `display.title`\n- `userId` is not a UUID, tagged ID, or ASCII email\n- `display.emoji` is not a single emoji (text blurb or several emoji)\n- `externalId` longer than 128 code points, or display fields over their caps\n- `display.color` not in the curated palette\n- `ttlSeconds` and `expiresAt` both sent (`invalid_arguments`)\n- `ttlSeconds` not positive, or `expiresAt` in the past\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -5042,208 +4385,6 @@
           },
           "500": {
             "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/points.send": {
-      "post": {
-        "tags": [
-          "W!N Points"
-        ],
-        "summary": "Send W!N Points",
-        "description": "Send whole recognition points to one active teammate in your Roam. The authenticated\nmember is the giver. Identify the recipient by email address or a bare or tagged UUID. A send\nuses the same allowance as the Roam app. If your Roam\nhas a recognition channel, the grant and its optional note can be announced there.\n\nSupply an optional `idempotencyKey` to make retries safe. Retry with the same key and inputs\nunder the same personal access token (PAT) or OAuth client registration, in the same Roam and\nas the same giver. This works across API and MCP while the caller and recipient remain eligible.\nRefreshing an OAuth access token preserves its client registration. Minting a new PAT or\nregistering a new OAuth client starts a separate set of keys, so a resend can create a second grant.\n\nEach request without a key can create a new grant. For multiple teammates, make one request per\nteammate with a distinct key. Each request succeeds or fails independently.\n\n**Access:** Personal only. The credential determines the Roam and giver.\n\n**Required scope:** `points:write`. For a Personal Access Token, select W!N Points (Send).\n",
-        "operationId": "points.send",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "userId",
-                  "amount"
-                ],
-                "properties": {
-                  "userId": {
-                    "type": "string",
-                    "description": "Recipient's email address or user ID (bare or tagged UUID)."
-                  },
-                  "amount": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000000000,
-                    "description": "Number of points to send, subject to your remaining allowance."
-                  },
-                  "message": {
-                    "type": "string",
-                    "description": "Optional recognition note, up to 280 UTF-16 code units."
-                  },
-                  "idempotencyKey": {
-                    "type": "string",
-                    "description": "A stable retry key of up to 128 bytes for this intended send. An empty string is equivalent to omitting the key."
-                  }
-                }
-              },
-              "example": {
-                "userId": "0cc74785-e31e-4403-aa5e-0cc7c1897e66",
-                "amount": 3,
-                "message": "Thanks for helping with the launch!",
-                "idempotencyKey": "launch-7-maya"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The persisted grant. Identical retries with the same key return the original grant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "grant"
-                  ],
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "grant": {
-                      "type": "object",
-                      "required": [
-                        "id",
-                        "userId",
-                        "amount",
-                        "createdAt"
-                      ],
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "userId": {
-                          "type": "string",
-                          "format": "uuid",
-                          "description": "The recipient's bare UUID, including when the request used an email address."
-                        },
-                        "amount": {
-                          "type": "integer"
-                        },
-                        "createdAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input, an overlong recognition note, or a self-send. Invalid or unsupported JSON and bodies over 8 KiB return `invalid_json`.",
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Requires an active member's personal credential with points:write.",
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "The recipient is unavailable in the caller's Roam. Returns `user_not_found`.",
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "description": "Returns `conflict` when giving is disabled, W!N funding is unready or unavailable,\npoints settings are changing, the amount exceeds the remaining allowance, or the retry key\nbelongs to a different committed send. The response message explains the reason.\n",
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/points.summary": {
-      "get": {
-        "tags": [
-          "W!N Points"
-        ],
-        "summary": "Get My W!N Points Summary",
-        "description": "Get your received points balance and giving allowance for the current period. `balance`\nis the points you have received and still have available to redeem. `allowanceRemaining`\nis the separate amount you have left to give. `canGive` is true when giving is enabled,\nfunding is ready, and you have at least one point left to give. Check `allowanceRemaining`\nbefore choosing an amount.\n\n**Access:** Personal only. The credential determines the Roam and member.\n\n**Required scope:** `points:read`. For a Personal Access Token, select W!N Points (Read).\n",
-        "operationId": "points.summary",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The member's points summary, including when giving is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "balance",
-                    "allowanceRemaining",
-                    "resetsAt",
-                    "canGive"
-                  ],
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "balance": {
-                      "type": "integer"
-                    },
-                    "allowanceRemaining": {
-                      "type": "integer"
-                    },
-                    "resetsAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "description": "The UTC instant when your Roam's current allowance period ends."
-                    },
-                    "canGive": {
-                      "type": "boolean"
-                    }
-                  }
-                },
-                "example": {
-                  "ok": true,
-                  "balance": 0,
-                  "allowanceRemaining": 7,
-                  "resetsAt": "2026-11-23T05:00:00Z",
-                  "canGive": true
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "description": "Requires an active member's personal credential with points:read.",
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -6666,98 +5807,6 @@
           },
           "500": {
             "description": "An internal error occurred."
-          }
-        }
-      }
-    },
-    "/meeting.prompt.reply": {
-      "post": {
-        "tags": [
-          "Meetings"
-        ],
-        "summary": "Reply to a meeting prompt",
-        "description": "Post the assistant's answer into the panel of the person who asked a\n[`meeting.prompted`](/docs/webhooks/meeting-prompted) question.\n\nOnly the app and person that prompt was delivered to may post. Send\n`promptId` from the event, the message as markdown in `text`, and a new\nUUID as `messageId`. Reuse that same `messageId` and the exact same\n`text` when retrying a failed call or a lost response. A new message\nneeds a new `messageId`. Reusing an id with different text returns 409.\n\nSeveral messages may be posted for one prompt. They are rate limited\nper app and person: 5 in a row, then one every 10 seconds. A 429\nincludes `Retry-After`.\n\nNew messages are accepted for 24 hours after the prompt. When the\nquestion was asked while the meeting was still going on, they stop\nwhen the meeting ends (409). An unknown, foreign, or expired prompt\nis 404. A prompt is also 404 once its subscription is removed, paused,\nor otherwise no longer eligible.\n\nThis is not [`/meeting.prompt`](/docs/api/meeting-prompt), which asks\nRoam's own AI about a transcript.\n\n**Access:** Personal only. The token is the same personal access token\nthat owns the subscription, or the MCP connection that subscribed.\n\n**Required scope:** `meetings:read`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
-        "operationId": "meeting.prompt.reply",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "promptId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "promptId from the meeting.prompted event."
-                  },
-                  "messageId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "A new UUID for each message. Reuse it, with the same text, only to retry."
-                  },
-                  "text": {
-                    "type": "string",
-                    "maxLength": 32768,
-                    "description": "The assistant's message, as markdown. At most 32 KiB."
-                  }
-                },
-                "required": [
-                  "promptId",
-                  "messageId",
-                  "text"
-                ]
-              },
-              "examples": {
-                "answer": {
-                  "summary": "Answer a live question",
-                  "value": {
-                    "promptId": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-                    "messageId": "6ba7b811-9dad-11d1-80b4-00c04fd430c8",
-                    "text": "You agreed to hold the discount until Friday."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The message was posted, or this `messageId` was already posted with the same text.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "promptId",
-                    "messageId"
-                  ],
-                  "properties": {
-                    "promptId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "messageId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The prompt is unknown, expired, or no longer eligible for this token."
-          },
-          "409": {
-            "description": "The meeting has ended, or `messageId` was already used with different text."
-          },
-          "429": {
-            "description": "Too many messages. Wait for `Retry-After`."
           }
         }
       }
@@ -10266,7 +9315,7 @@
           "Groups"
         ],
         "summary": "List group members",
-        "description": "List members in a group with their roles.\n\nApps may list members if one of the following conditions is true:\n1. It is a public group in their Roam.\n2. They are a member of the group.\n\n**Access:** Organization and Personal. Personal tokens use the owner's access:\npublic groups in the owner's Roam or groups the owner belongs to. For community\ngroups, the owner must be an effective group admin; membership alone is not enough.\n\n**Required scope:** `group:read`\n\nEvery returned `userId` is a visible principal ID that resolves through\n[`user.info`](/docs/api/user-info) with the same credentials. Use\n`user.list?ids` for ordered bulk hydration.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "List members in a group with their roles.\n\nApps may list members if one of the following conditions is true:\n1. It is a public group in their Roam.\n2. They are a member of the group.\n\n**Required scope:** `group:read`\n\nEvery returned `userId` is a visible principal ID that resolves through\n[`user.info`](/docs/api/user-info) with the same credentials. Use\n`user.list?ids` for ordered bulk hydration.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "group.members",
         "security": [
           {
@@ -10368,7 +9417,7 @@
           "Groups"
         ],
         "summary": "Add group members",
-        "description": "Add one or more group members with specified roles.\n\nMembers can be specified by user ID or email address. Each member must be assigned a role (member or admin).\n\nAdding an unrecognized email does **not** grant a [Guest Badge](/docs/guides/guest-badges). Use [`guest.badge.create`](/docs/api/guest-badge-create) first if the person is not a workspace member.\n\nOrganization tokens may add members when the app is a member of the group, or when the group is public in the app's Roam. Adding an admin requires the app to be an admin of the group.\n\nPersonal tokens may add members only when the token owner could add them in Roam: they are a group admin, a Roam admin, or a member of a channel where members are allowed to add people. Granting the admin role requires the owner to be a group admin or a Roam admin.\n\n**Required scope:** `group:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Add one or more group members with specified roles.\n\nMembers can be specified by user ID or email address. Each member must be assigned a role (member or admin).\n\nAdding an unrecognized email does **not** grant a [Guest Badge](/docs/guides/guest-badges). Use [`guest.badge.create`](/docs/api/guest-badge-create) first if the person is not a workspace member.\n\nApps may add members to a group if one of the following conditions is true:\n1. It is a public group in their Roam.\n2. They are a member of the group.\n\nIf attempting to add an admin, the app must be an admin of the group.\n\n**Required scope:** `group:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "group.add",
         "security": [
           {
@@ -10411,10 +9460,6 @@
                         "role"
                       ]
                     }
-                  },
-                  "preventUnread": {
-                    "type": "boolean",
-                    "description": "When true, the people being added will not see the channel's existing history as unread. The membership line is still posted, and later messages behave normally.\n"
                   }
                 },
                 "required": [
@@ -11575,9 +10620,11 @@
           },
           "blocks": {
             "type": "array",
-            "description": "Rich [Block Kit](/docs/guides/block-kit) layout, present when contentType is `block`.",
+            "description": "Rich block layout, present when contentType is `block`.",
             "items": {
-              "$ref": "#/components/schemas/Block"
+              "type": "object",
+              "additionalProperties": true,
+              "description": "An opaque block object."
             }
           },
           "color": {
@@ -12181,8 +11228,8 @@
           "emoji": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 66,
-            "description": "Badge shown on the user's seat. Send one Unicode emoji (up to 16 code\npoints) or a workspace shortcode (up to 64 code points) with optional\ncolons. Reuse the colon-wrapped shortcode from the response on refresh.\n"
+            "maxLength": 16,
+            "description": "Badge shown on the user's seat. Required. Must be a single emoji —\na text blurb or several emoji is `invalid_parameter`. ZWJ sequences\n(family, flags, keycaps, skin tones) count as one. At most 16\nUnicode code points (the storage cap).\n"
           },
           "title": {
             "type": "string",
@@ -12254,553 +11301,6 @@
           "acknowledged"
         ]
       },
-      "BlockId": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Your id for this block. It is the first key of `state.values` and the\n`blockId` of a `block_actions` payload when this block dispatched.\nClients accept up to 255 characters. If you omit it, each client assigns\nan id from the block index and the message timestamp — set one explicitly.\n"
-      },
-      "PlainTextObject": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "plain_text"
-            ]
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
-      "HeaderBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "header"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "text": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "TextObject": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "plain_text",
-              "mrkdwn"
-            ],
-            "description": "`mrkdwn` is GitHub-flavored markdown, not Slack mrkdwn. `plain_text`\nis unformatted.\n"
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
-      "ButtonElement": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "description": "Provide `url` (opens in a new tab, no callback) or both `action_id` and\n`value` (sends `block_actions`). A button with neither is rejected.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "button"
-            ]
-          },
-          "text": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "action_id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Required, together with `value`, for an interactive button."
-          },
-          "value": {
-            "type": "string",
-            "description": "Sent as the top-level `value` of the `block_actions` payload. Clients accept up to 2,000 characters."
-          },
-          "url": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Opens in a new tab. Mutually exclusive with an interactive button."
-          },
-          "style": {
-            "type": "string",
-            "enum": [
-              "primary",
-              "danger"
-            ]
-          }
-        }
-      },
-      "ActionId": {
-        "type": "string",
-        "maxLength": 255,
-        "description": "Second key of `state.values[block_id][action_id]`. Set it explicitly.\nIf omitted, web, desktop, and iOS use a default (`radio-buttons`,\n`checkboxes`, `static-select`, `plain-text-input`, or `date-picker`).\nAndroid does not send an interaction for an element that omits `action_id`.\n"
-      },
-      "OptionObject": {
-        "type": "object",
-        "required": [
-          "text",
-          "value"
-        ],
-        "description": "Choice for `radio_buttons` and `checkboxes`. `text` may be `mrkdwn`.",
-        "properties": {
-          "text": {
-            "$ref": "#/components/schemas/TextObject"
-          },
-          "description": {
-            "$ref": "#/components/schemas/TextObject"
-          },
-          "value": {
-            "type": "string",
-            "maxLength": 150,
-            "description": "The string reported in `state` when this option is selected."
-          }
-        }
-      },
-      "CheckboxesElement": {
-        "type": "object",
-        "required": [
-          "type",
-          "options"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "checkboxes"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "options": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "$ref": "#/components/schemas/OptionObject"
-            }
-          },
-          "initial_options": {
-            "type": "array",
-            "description": "Options selected when the element loads. Each should match an entry in `options`.",
-            "items": {
-              "$ref": "#/components/schemas/OptionObject"
-            }
-          }
-        }
-      },
-      "DatePickerElement": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "description": "Date field. `initial_date` and the submitted value are `YYYY-MM-DD`.\nAndroid chat does not render this element. `focus_on_load` is accepted\nand ignored.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "datepicker"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "initial_date": {
-            "type": "string",
-            "format": "date"
-          },
-          "focus_on_load": {
-            "type": "boolean",
-            "description": "Accepted and ignored."
-          },
-          "placeholder": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "RadioButtonsElement": {
-        "type": "object",
-        "required": [
-          "type",
-          "options"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "radio_buttons"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "options": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "$ref": "#/components/schemas/OptionObject"
-            }
-          },
-          "initial_option": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/OptionObject"
-              }
-            ],
-            "description": "Option selected when the element loads. Should match an entry in `options`."
-          }
-        }
-      },
-      "PlainTextOptionObject": {
-        "type": "object",
-        "required": [
-          "text",
-          "value"
-        ],
-        "description": "Choice for `static_select`. Text is `plain_text` only.",
-        "properties": {
-          "text": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "description": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "value": {
-            "type": "string",
-            "maxLength": 150
-          }
-        }
-      },
-      "StaticSelectElement": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "description": "Dropdown of plain-text options. Provide `options`. `option_groups` is\naccepted by the API and ignored; a menu with only `option_groups` is\nnot rendered.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "static_select"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "options": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "$ref": "#/components/schemas/PlainTextOptionObject"
-            }
-          },
-          "initial_option": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PlainTextOptionObject"
-              }
-            ],
-            "description": "Option selected when the menu loads. Should match an entry in `options`."
-          },
-          "placeholder": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "ActionElement": {
-        "description": "Element allowed in an `actions` block or as a `section` accessory.\n`plain_text_input` is not allowed here.\n",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/ButtonElement"
-          },
-          {
-            "$ref": "#/components/schemas/CheckboxesElement"
-          },
-          {
-            "$ref": "#/components/schemas/DatePickerElement"
-          },
-          {
-            "$ref": "#/components/schemas/RadioButtonsElement"
-          },
-          {
-            "$ref": "#/components/schemas/StaticSelectElement"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "button": "#/components/schemas/ButtonElement",
-            "checkboxes": "#/components/schemas/CheckboxesElement",
-            "datepicker": "#/components/schemas/DatePickerElement",
-            "radio_buttons": "#/components/schemas/RadioButtonsElement",
-            "static_select": "#/components/schemas/StaticSelectElement"
-          }
-        }
-      },
-      "SectionBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "text"
-        ],
-        "description": "Text with an optional `accessory` drawn beside it. The accessory is an\naction element (`button`, `checkboxes`, `radio_buttons`, `static_select`,\nor `datepicker`), not an `input`-only element.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "section"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "text": {
-            "$ref": "#/components/schemas/TextObject"
-          },
-          "accessory": {
-            "$ref": "#/components/schemas/ActionElement"
-          }
-        }
-      },
-      "ContextBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "elements"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "context"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "elements": {
-            "type": "array",
-            "minItems": 1,
-            "description": "Text objects. Clients render at most 10; a longer array is shown as unsupported.",
-            "items": {
-              "$ref": "#/components/schemas/TextObject"
-            }
-          }
-        }
-      },
-      "DividerBlock": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "divider"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          }
-        }
-      },
-      "ActionsBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "elements"
-        ],
-        "description": "A row of 1–8 action elements. Each element dispatches on change (buttons\non click). Use an `input` block instead when the value should stay local\nuntil a button is clicked.\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "actions"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "elements": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 8,
-            "items": {
-              "$ref": "#/components/schemas/ActionElement"
-            }
-          }
-        }
-      },
-      "PlainTextInputElement": {
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "description": "Only valid inside an `input` block.",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "plain_text_input"
-            ]
-          },
-          "action_id": {
-            "$ref": "#/components/schemas/ActionId"
-          },
-          "initial_value": {
-            "type": "string"
-          },
-          "multiline": {
-            "type": "boolean"
-          },
-          "min_length": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 3000,
-            "description": "Hint carried on the element. The API does not reject a shorter submitted value."
-          },
-          "max_length": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3000
-          },
-          "focus_on_load": {
-            "type": "boolean",
-            "description": "Focuses the field on web, desktop, and iOS. Android chat ignores it."
-          },
-          "placeholder": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          }
-        }
-      },
-      "InputElement": {
-        "description": "Element allowed inside an `input` block. `button` is not allowed here.\n",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/CheckboxesElement"
-          },
-          {
-            "$ref": "#/components/schemas/DatePickerElement"
-          },
-          {
-            "$ref": "#/components/schemas/PlainTextInputElement"
-          },
-          {
-            "$ref": "#/components/schemas/RadioButtonsElement"
-          },
-          {
-            "$ref": "#/components/schemas/StaticSelectElement"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "checkboxes": "#/components/schemas/CheckboxesElement",
-            "datepicker": "#/components/schemas/DatePickerElement",
-            "plain_text_input": "#/components/schemas/PlainTextInputElement",
-            "radio_buttons": "#/components/schemas/RadioButtonsElement",
-            "static_select": "#/components/schemas/StaticSelectElement"
-          }
-        }
-      },
-      "InputBlock": {
-        "type": "object",
-        "required": [
-          "type",
-          "label",
-          "element"
-        ],
-        "description": "A labeled input. The value stays on the client until an interactive\nbutton in the same message is clicked, then arrives at\n`state.values[block_id][action_id]`. `dispatch_action: true` also sends\na `block_actions` request when the input itself commits. The required\nasterisk (`optional` omitted or false) is visual only on web, desktop,\nand iOS; Android chat does not show it. See the\n[Block Kit guide](/docs/guides/block-kit#input).\n",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "input"
-            ]
-          },
-          "block_id": {
-            "$ref": "#/components/schemas/BlockId"
-          },
-          "label": {
-            "$ref": "#/components/schemas/PlainTextObject"
-          },
-          "element": {
-            "$ref": "#/components/schemas/InputElement"
-          },
-          "dispatch_action": {
-            "type": "boolean",
-            "description": "When true, a change to this input sends `block_actions` immediately\n(selection elements and `datepicker` on change; `plain_text_input`\nwhen the field loses focus). Defaults to false. Requires an\nInteractivity URL.\n"
-          },
-          "optional": {
-            "type": "boolean",
-            "description": "When omitted or false, web, desktop, and iOS draw a red asterisk\nbeside the label. The asterisk does not block submission, and an\nempty value is still sent. `true` hides the asterisk.\n"
-          }
-        }
-      },
-      "Block": {
-        "description": "One [Block Kit](/docs/guides/block-kit) block. `block_id` is optional on\nevery block; set it when you read the block back from an interactivity\npayload.\n",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/HeaderBlock"
-          },
-          {
-            "$ref": "#/components/schemas/SectionBlock"
-          },
-          {
-            "$ref": "#/components/schemas/ContextBlock"
-          },
-          {
-            "$ref": "#/components/schemas/DividerBlock"
-          },
-          {
-            "$ref": "#/components/schemas/ActionsBlock"
-          },
-          {
-            "$ref": "#/components/schemas/InputBlock"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "type",
-          "mapping": {
-            "header": "#/components/schemas/HeaderBlock",
-            "section": "#/components/schemas/SectionBlock",
-            "context": "#/components/schemas/ContextBlock",
-            "divider": "#/components/schemas/DividerBlock",
-            "actions": "#/components/schemas/ActionsBlock",
-            "input": "#/components/schemas/InputBlock"
-          }
-        }
-      },
       "ChatItem": {
         "type": "object",
         "properties": {
@@ -12861,25 +11361,6 @@
           "url"
         ]
       },
-      "Emoji": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace emoji ID."
-          },
-          "name": {
-            "type": "string",
-            "description": "Emoji shortcode without surrounding colons.",
-            "example": "party_blob"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ]
-      },
       "WillReturn": {
         "type": "object",
         "description": "Out-of-office / \"Will Return\" status. A user can be `checkedIn` and still\nhave `willReturn` (multi-day Out of Roam) — key off the presence of this\nobject rather than `status` alone.\n\nOn `user.info` / `user.list` (with `expand=status`) and `user.status.update`\nwebhooks, elapsed return times are omitted. On `user.status.set` the written\nvalue is always returned.\n",
@@ -12919,7 +11400,8 @@
               "text": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Trimmed text. Custom emoji are returned as `:name::fileId:` tokens."
+                "maxLength": 20,
+                "description": "Trimmed text, limited to 20 Unicode code points."
               },
               "expiresAt": {
                 "type": "string",
@@ -13235,15 +11717,6 @@
     "responses": {
       "Error": {
         "description": "Error response. `ok` is always false; branch on the machine-readable `error` code. See the Responses and Errors guide.",
-        "headers": {
-          "WWW-Authenticate": {
-            "description": "Sent on `missing_scope` (403) as an RFC 6750 challenge:\n`Bearer error=\"insufficient_scope\", scope=\"...\"`, where `scope` is\nthe token's current scopes plus every scope in `needed`.\n`invalid_token` and `token_revoked` (401) send\n`Bearer error=\"invalid_token\"` instead. A 401 with no token sends\na bare `Bearer` challenge.\n",
-            "schema": {
-              "type": "string"
-            },
-            "example": "Bearer error=\"insufficient_scope\", scope=\"chat:read chat:write\", error_description=\"scope required: chat:write. Reconnect or re-authorize to grant it.\""
-          }
-        },
         "content": {
           "application/json": {
             "schema": {
