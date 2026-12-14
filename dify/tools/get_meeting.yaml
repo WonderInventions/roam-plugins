@@ -1,0 +1,22 @@
+identity:
+  name: get_meeting
+  author: roam
+  label:
+    en_US: Get meeting
+description:
+  human:
+    en_US: Get a Roam meeting's Magic Minutes summary, action items, chapters and participants. Needs the meetings:read scope.
+  llm: Get one Roam meeting's details by id, including its AI-generated summary, action items, chapters and participants. The summary usually answers what was discussed; use get_meeting_transcript only for exact wording.
+parameters:
+  - name: meeting_id
+    type: string
+    required: true
+    form: llm
+    label:
+      en_US: Meeting ID
+    human_description:
+      en_US: The meeting's id, from Search meetings or List meetings.
+    llm_description: The meeting id (a UUID) from search_meetings (meetingId) or list_meetings (id).
+extra:
+  python:
+    source: tools/get_meeting.py

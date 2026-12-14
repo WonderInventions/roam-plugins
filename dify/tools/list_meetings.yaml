@@ -1,0 +1,53 @@
+identity:
+  name: list_meetings
+  author: roam
+  label:
+    en_US: List meetings
+description:
+  human:
+    en_US: List your recent Roam meetings, newest first, with their Magic Minutes summaries and action items. Needs the meetings:read scope.
+  llm: List the user's Roam meetings by date, newest first, optionally with each meeting's summary and action items, for questions such as "what did I discuss today" or "my action items this week". Each meeting has an id to pass to get_meeting or get_meeting_transcript. To find meetings by topic, use search_meetings.
+parameters:
+  - name: after
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: After
+    human_description:
+      en_US: Only meetings that started after this time, as an RFC 3339 timestamp such as 2026-12-14T00:00:00Z.
+    llm_description: Only include meetings after this time, as an RFC 3339 timestamp such as 2026-12-14T00:00:00Z. Leave empty to start from the most recent meeting.
+  - name: before
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Before
+    human_description:
+      en_US: Only meetings that started before this time, as an RFC 3339 timestamp.
+    llm_description: Only include meetings before this time, as an RFC 3339 timestamp.
+  - name: limit
+    type: number
+    required: false
+    form: llm
+    default: 10
+    min: 1
+    max: 50
+    label:
+      en_US: Limit
+    human_description:
+      en_US: Most meetings to return, from 1 to 50.
+    llm_description: Maximum number of meetings to return, from 1 to 50.
+  - name: with_summaries
+    type: boolean
+    required: false
+    form: form
+    default: true
+    label:
+      en_US: Include summaries and action items
+    human_description:
+      en_US: Add each meeting's Magic Minutes summary and action items.
+    llm_description: Whether to add each meeting's summary and action items.
+extra:
+  python:
+    source: tools/list_meetings.py

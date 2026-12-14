@@ -1,0 +1,33 @@
+identity:
+  author: roam
+  name: roam
+  label:
+    en_US: Roam Virtual Office
+  description:
+    en_US: Search and read your Roam meetings and chats, and post messages, with a Roam personal access token.
+  icon: icon.svg
+  tags:
+    - business
+    - search
+credentials_for_provider:
+  access_token:
+    type: secret-input
+    required: true
+    label:
+      en_US: Personal access token
+    placeholder:
+      en_US: rmp-...
+    help:
+      en_US: Create one in Roam under User Settings > Developer, with the scopes the tools you use need.
+    url: https://developer.ro.am/docs/integrations/mcp
+tools:
+  - tools/search_meetings.yaml
+  - tools/list_meetings.yaml
+  - tools/get_meeting.yaml
+  - tools/get_meeting_transcript.yaml
+  - tools/search_chats.yaml
+  - tools/read_chat.yaml
+  - tools/post_message.yaml
+extra:
+  python:
+    source: provider/roam.py

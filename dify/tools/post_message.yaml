@@ -1,0 +1,49 @@
+identity:
+  name: post_message
+  author: roam
+  label:
+    en_US: Post message
+description:
+  human:
+    en_US: Post a message to a Roam chat, group or thread. Roam sends it as your token's bot persona. Needs the chat:send_message scope.
+  llm: Post a message to a Roam chat or group, or reply in a thread. The text is markdown. Give exactly one of chat_id or group_id. Roam sends the message as the bot persona of the user's token. Only post when the user asked for it.
+parameters:
+  - name: text
+    type: string
+    required: true
+    form: llm
+    label:
+      en_US: Text
+    human_description:
+      en_US: The message, in markdown.
+    llm_description: The message text, in markdown.
+  - name: chat_id
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Chat ID
+    human_description:
+      en_US: The chat to post in (chatId in a Search chats result). Give this or a group ID.
+    llm_description: The chat id (a UUID) to post in, from a search_chats result. Give exactly one of chat_id and group_id.
+  - name: group_id
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Group ID
+    human_description:
+      en_US: The group whose channel to post in. Give this or a chat ID.
+    llm_description: The id (a UUID) of a Roam group whose channel to post in. Give exactly one of chat_id and group_id.
+  - name: thread_timestamp
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Thread timestamp
+    human_description:
+      en_US: To reply in a thread, the timestamp of its first message. Group chats only.
+    llm_description: To reply in a thread, the RFC 3339 timestamp of the thread's root message. Group chats only, not DMs.
+extra:
+  python:
+    source: tools/post_message.py

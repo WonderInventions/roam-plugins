@@ -1,0 +1,61 @@
+identity:
+  name: read_chat
+  author: roam
+  label:
+    en_US: Read chat
+description:
+  human:
+    en_US: Read the messages in one Roam chat or thread, newest first. Needs the chat:history scope.
+  llm: Read messages from one Roam chat (a DM, group or meeting chat) or one thread in it, newest first. Each message has a timestamp, the sender's userId and the text; the response's addresses map gives names for user ids. Get a chat_id from search_chats (chatId).
+parameters:
+  - name: chat_id
+    type: string
+    required: true
+    form: llm
+    label:
+      en_US: Chat ID
+    human_description:
+      en_US: The chat's id (chatId in a Search chats result).
+    llm_description: The chat id (a UUID), from the chatId field of a search_chats result.
+  - name: thread_timestamp
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Thread timestamp
+    human_description:
+      en_US: To read a thread's replies, the timestamp of its first message.
+    llm_description: To read a thread's replies, the RFC 3339 timestamp of the thread's root message (its timestamp field).
+  - name: after
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: After
+    human_description:
+      en_US: Only messages after this time, as an RFC 3339 timestamp.
+    llm_description: Only include messages after this time, as an RFC 3339 timestamp.
+  - name: before
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Before
+    human_description:
+      en_US: Only messages before this time, as an RFC 3339 timestamp.
+    llm_description: Only include messages before this time, as an RFC 3339 timestamp.
+  - name: limit
+    type: number
+    required: false
+    form: llm
+    default: 50
+    min: 1
+    max: 200
+    label:
+      en_US: Limit
+    human_description:
+      en_US: Most messages to return, from 1 to 200.
+    llm_description: Maximum number of messages to return, from 1 to 200.
+extra:
+  python:
+    source: tools/read_chat.py

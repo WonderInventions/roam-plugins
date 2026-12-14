@@ -1,0 +1,22 @@
+identity:
+  name: get_meeting_transcript
+  author: roam
+  label:
+    en_US: Get meeting transcript
+description:
+  human:
+    en_US: Get a Roam meeting's verbatim transcript as WebVTT, with speaker names. Needs the meetings:read scope.
+  llm: Get the verbatim transcript of one Roam meeting as WebVTT, with timestamps and speaker names. Transcripts can be long, so prefer get_meeting's summary unless exact quotes or details are needed.
+parameters:
+  - name: meeting_id
+    type: string
+    required: true
+    form: llm
+    label:
+      en_US: Meeting ID
+    human_description:
+      en_US: The meeting's id, from Search meetings or List meetings.
+    llm_description: The meeting id (a UUID) from search_meetings (meetingId) or list_meetings (id).
+extra:
+  python:
+    source: tools/get_meeting_transcript.py

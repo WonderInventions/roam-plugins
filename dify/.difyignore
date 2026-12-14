@@ -1,0 +1,21 @@
+# Development state that must not reach the .difypkg
+.git/
+.gitignore
+.github/
+.env
+.env.*
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+tests/
+requirements-dev.txt
+ruff.toml
+*.difypkg
+*.log
+.DS_Store
+.idea/
+.vscode/
+pytest.ini
