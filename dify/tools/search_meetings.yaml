@@ -1,0 +1,49 @@
+identity:
+  name: search_meetings
+  author: roam
+  label:
+    en_US: Search meetings
+description:
+  human:
+    en_US: Search your Roam meeting recordings by topic or content. Needs the meetings:read scope.
+  llm: Search the user's Roam meeting recordings by topic, keyword or natural language, such as "pricing discussions with Dana last week". Returns matching meetings with their meetingId, name, date and highlighted matches. Pass a meetingId to get_meeting for its summary and action items. To list meetings by date alone, use list_meetings.
+parameters:
+  - name: query
+    type: string
+    required: true
+    form: llm
+    label:
+      en_US: Query
+    human_description:
+      en_US: Keywords or a natural-language description of the meetings to find.
+    llm_description: Keywords or natural language describing the meetings to find.
+  - name: after
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: After
+    human_description:
+      en_US: Only meetings after this date, as YYYY-MM-DD.
+    llm_description: Only include meetings after this date, as YYYY-MM-DD.
+  - name: before
+    type: string
+    required: false
+    form: llm
+    label:
+      en_US: Before
+    human_description:
+      en_US: Only meetings before this date, as YYYY-MM-DD.
+    llm_description: Only include meetings before this date, as YYYY-MM-DD.
+  - name: timezone
+    type: string
+    required: false
+    form: form
+    label:
+      en_US: Time zone
+    human_description:
+      en_US: IANA time zone for reading dates, such as America/New_York.
+    llm_description: IANA time zone used to interpret dates, such as America/New_York.
+extra:
+  python:
+    source: tools/search_meetings.py
