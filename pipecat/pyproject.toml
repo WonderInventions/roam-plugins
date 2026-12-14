@@ -1,0 +1,63 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pipecat-roam"
+version = "0.1.0"
+description = "Roam, the virtual office, for Pipecat voice agents: meetings, chats and calendar through Roam's hosted MCP server."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Wonder Inventions", email = "developer@ro.am" }]
+keywords = ["pipecat", "voice", "agents", "mcp", "roam", "virtual office", "meetings", "transcripts"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Communications :: Conferencing",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
+]
+dependencies = ["pipecat-ai[mcp]>=1.18.0,<2"]
+
+[project.urls]
+Homepage = "https://ro.am"
+Documentation = "https://github.com/WonderInventions/roam-plugins/tree/main/pipecat#readme"
+Repository = "https://github.com/WonderInventions/roam-plugins"
+Issues = "https://github.com/WonderInventions/roam-plugins/issues"
+Changelog = "https://github.com/WonderInventions/roam-plugins/blob/main/pipecat/CHANGELOG.md"
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "pytest-asyncio>=1.3,<2", "ruff>=0.17,<1", "uvicorn>=0.40,<1"]
+example = ["pipecat-ai[cartesia,daily,deepgram,mcp,openai,runner,silero,webrtc]>=1.18.0,<2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pipecat_roam"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/pipecat_roam", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+"examples/*" = ["D"]
