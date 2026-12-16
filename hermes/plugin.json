@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "roam-mcp",
-  "version": "1.0.0",
+  "name": "roam",
+  "version": "1.0.1",
   "description": "Connects Hermes to Roam's hosted MCP server: search Roam meeting transcripts, Magic Minutes summaries and chat, post messages, check calendars, and create calendar events and meeting links. Sign in with your Roam account.",
   "author": {
     "name": "Roam",

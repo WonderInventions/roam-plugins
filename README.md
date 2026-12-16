@@ -20,7 +20,7 @@ integrations against the Roam API.
 | --- | --- | --- |
 | Google Antigravity | [`.antigravity-plugin/`](.antigravity-plugin/plugin.json) | The MCP server and the `roam-hq` skill |
 | Devin | [`.devin-plugin/`](.devin-plugin/plugin.json) | The MCP server and the `roam-hq` skill |
-| Hermes Agent | [`hermes/`](hermes/README.md) | The MCP server (`hermes plugins install roam-mcp`) |
+| Hermes Agent | [`hermes/`](hermes/README.md) | The MCP server (`hermes plugins install roam`) |
 | Cline | [`llms-install.md`](llms-install.md) | The MCP server, set up by Cline from these instructions |
 | Kilo Code | [`kilo.json`](#other-clients) | The MCP server, with OAuth or a personal access token |
 | LangChain | [`langchain/`](langchain/README.md) | `langchain-roamhq`, Roam's tools for LangChain agents |
