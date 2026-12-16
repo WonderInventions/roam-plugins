@@ -12,7 +12,7 @@ runs no local process.
 ## Install
 
 ```bash
-hermes plugins install roam-mcp
+hermes plugins install roam
 hermes mcp login roam
 ```
 
