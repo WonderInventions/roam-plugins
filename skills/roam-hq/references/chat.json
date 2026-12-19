@@ -167,7 +167,7 @@
           "Chat"
         ],
         "summary": "Post to a chat",
-        "description": "Post a message to a chat. Messages can be plain markdown text, rich [Block Kit](/docs/guides/block-kit) layouts, or polls.\n\nMessages may be posted to a chat, a group, or one or more addresses (e.g. users, bots).\n\nMentions are supported with the syntax `<@USER_ID>`, e.g. `<!@U-7861a4c6-765a-495d-898d-fae3d8fbba2d>` or `<@all>` to notify everyone in the chat.\nWhen rendered in the client, the tag will automatically be replaced with the human-readable display name (or \"everyone\" for `<@all>`).\n\n**Access:** Organization and Personal. In Organization mode, messages are sent with the app's bot persona. In Personal mode, messages are sent as the authenticated user.\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
+        "description": "Post a message to a chat. Messages can be plain markdown text, rich [Block Kit](/docs/guides/block-kit) layouts, or polls.\n\nMessages may be posted to a chat, a group, or one or more addresses (e.g. users, bots).\n\nMentions are supported with the syntax `<@USER_ID>`, e.g. `<!@U-7861a4c6-765a-495d-898d-fae3d8fbba2d>` or `<@all>` to notify everyone in the chat.\nWhen rendered in the client, the tag will automatically be replaced with the human-readable display name (or \"everyone\" for `<@all>`).\nMentionable addresses are users, bots, groups, and user groups. Any other address in the text or in Block Kit mrkdwn returns 400.\n\n**Access:** Organization and Personal. In Organization mode, messages are sent with the app's bot persona. In Personal mode, messages are sent as the authenticated user.\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
         "operationId": "chat.post",
         "security": [
           {
@@ -373,7 +373,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Invalid chat/group/address ID\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` used on a top-level channel message (only allowed in DMs or within a channel thread)\n- `replyTimestamp` does not correspond to an existing message or, in a thread, to the thread's root or another reply in that thread\n- `replyTimestamp` combined with `blocks` or `poll` (text messages only)\n- Invalid bot code format\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n",
+            "description": "Bad request. Common causes:\n- Invalid chat/group/address ID\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` used on a top-level channel message (only allowed in DMs or within a channel thread)\n- `replyTimestamp` does not correspond to an existing message or, in a thread, to the thread's root or another reply in that thread\n- `replyTimestamp` combined with `blocks` or `poll` (text messages only)\n- Invalid bot code format\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n- A mention of an unsupported address in the text or Block Kit mrkdwn\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -404,7 +404,7 @@
           "Chat"
         ],
         "summary": "Update a message",
-        "description": "Edit a previously posted bot message. The updated message can contain plain markdown text or rich [Block Kit](/docs/guides/block-kit) layouts.\n\nThe bot must own the message being updated (matched by address ID). Personal access tokens are not supported for this endpoint.\n\n**Access:** Organization only.\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
+        "description": "Edit a previously posted bot message. The updated message can contain plain markdown text or rich [Block Kit](/docs/guides/block-kit) layouts.\n\nMentions follow [`chat.post`](/docs/chat-api/chat-post).\n\nThe bot must own the message being updated (matched by address ID). Personal access tokens are not supported for this endpoint.\n\n**Access:** Organization only.\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
         "operationId": "chat.update",
         "security": [
           {
@@ -2521,7 +2521,7 @@
           "Meetings"
         ],
         "summary": "List meetings",
-        "description": "Lists meetings in your home Roam, filtered by date range (after/before).\nOrganization clients without roam-wide meeting access\n([`admin:meetings:read`](/docs/guides/scopes#meeting-width-adminmeetingsread))\nreceive `403`; use v1 [`/meeting.list`](/docs/api/meeting-list) instead.\n\nThe ordering of results depends on the filter specified:\n\n- When no parameters are provided, the most recent meetings are returned,\n  sorted in reverse chronological order. This is equivalent to specifying `before`\n  as NOW and leaving `after` unspecified.\n\n- If `after` is specified, the results are sorted in forward chronological order.\n\nEither dates or datetimes may be specified. Dates are interpreted in UTC.\n\n**Access:** Organization only. Org clients without roam-wide meeting access get `403`.\n\n**Required scope:** `meetings:read` (and `admin:meetings:read` for roam-wide org access)\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
+        "description": "Lists meetings in your home Roam, filtered by date range (after/before).\nOrganization clients without roam-wide meeting access\n([`admin:meetings:read`](/docs/guides/scopes#meeting-width-adminmeetingsread))\nreceive `403`; use v1 [`/meeting.list`](/docs/api/meeting-list) instead.\n\n[Incognito meetings](https://ro.am/support/incognito-meetings) are not included.\n\nThe ordering of results depends on the filter specified:\n\n- When no parameters are provided, the most recent meetings are returned,\n  sorted in reverse chronological order. This is equivalent to specifying `before`\n  as NOW and leaving `after` unspecified.\n\n- If `after` is specified, the results are sorted in forward chronological order.\n\nEither dates or datetimes may be specified. Dates are interpreted in UTC.\n\n**Access:** Organization only. Org clients without roam-wide meeting access get `403`.\n\n**Required scope:** `meetings:read` (and `admin:meetings:read` for roam-wide org access)\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
         "operationId": "meeting.list",
         "security": [
           {
@@ -2944,7 +2944,7 @@
           "Users"
         ],
         "summary": "User Audit Log",
-        "description": "Get a list of user audit log entries for the account.\n\n**Access:** Organization only.\n\n**Required scope:** `userauditlog:read`\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
+        "description": "Get a list of user audit log entries for the account.\n\nEntries for [incognito meetings](https://ro.am/support/incognito-meetings) are included.\n\n**Access:** Organization only.\n\n**Required scope:** `userauditlog:read`\n\n---\n\n**OpenAPI Spec:** [chat.json](https://developer.ro.am/chat.json)\n",
         "operationId": "userauditlog.list",
         "security": [
           {
