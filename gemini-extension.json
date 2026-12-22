@@ -1,0 +1,10 @@
+{
+  "name": "roam",
+  "version": "1.0.0",
+  "description": "Roam Virtual Office in Gemini CLI: search meeting transcripts and chat, post messages, check calendars, and build Roam API integrations, bots, and webhooks.",
+  "mcpServers": {
+    "roam": {
+      "httpUrl": "https://api.ro.am/mcp"
+    }
+  }
+}
