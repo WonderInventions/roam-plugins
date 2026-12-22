@@ -69,6 +69,10 @@ client asks for the transport.
   then sign in when VS Code asks.
 - **Raycast**: add a server over HTTP with the URL `https://api.ro.am/mcp`, then sign in when
   Raycast asks.
+- **LM Studio** (0.4.10 or later):
+  [add Roam to LM Studio](https://lmstudio.ai/install-mcp?name=roam&config=eyJ1cmwiOiJodHRwczovL2FwaS5yby5hbS9tY3AifQ==),
+  or add `"roam": { "url": "https://api.ro.am/mcp" }` under `mcpServers` in its `mcp.json`, then sign in when LM
+  Studio asks.
 - **OpenHands**: add a custom MCP server with the SHTTP transport (the form defaults to SSE) and the
   URL `https://api.ro.am/mcp`.
 - **Cline**: in **MCP Servers > Remote Servers**, add the server name `roam`, the URL
