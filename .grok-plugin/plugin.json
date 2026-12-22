@@ -1,0 +1,17 @@
+{
+  "name": "roam",
+  "version": "1.0.0",
+  "description": "Search Roam meeting transcripts and chat, post messages, check calendars, and build Roam API integrations, bots, and webhooks from Grok Build.",
+  "author": {
+    "name": "Roam",
+    "url": "https://ro.am"
+  },
+  "repository": "https://github.com/WonderInventions/roam-plugins",
+  "homepage": "https://developer.ro.am/docs/integrations/mcp",
+  "license": "Apache-2.0",
+  "keywords": [
+    "roam",
+    "roam-virtual-office",
+    "roamhq"
+  ]
+}
