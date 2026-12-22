@@ -26,6 +26,7 @@ integrations against the Roam API.
 | LangChain | [`langchain/`](langchain/README.md) | `langchain-roamhq`, Roam's tools for LangChain agents |
 | Dify | [`dify/`](dify/README.md) | Roam Virtual Office, a tool plugin that uses a personal access token |
 | Pipecat | [`pipecat/`](pipecat/README.md) | `pipecat-roam`, Roam's read tools for voice agents |
+| AnythingLLM | [`anythingllm/`](anythingllm/roam-virtual-office/README.md) | Roam Virtual Office, an agent skill that uses a personal access token |
 
 [`mcp_config.json`](mcp_config.json) is the server configuration the plugins share.
 

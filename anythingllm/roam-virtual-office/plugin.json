@@ -1,0 +1,55 @@
+{
+  "active": false,
+  "hubId": "roam-virtual-office",
+  "name": "Roam Virtual Office",
+  "schema": "skill-1.0.0",
+  "version": "1.0.0",
+  "description": "Meetings, chat, and follow-ups from your Roam virtual office. Search meetings, read their Magic Minutes summaries, action items and transcripts, search and read chats, and post a message. Call it with tool \"list\" first to see Roam's tools and their arguments, then call a tool by its name with `input` as a JSON object of its arguments.",
+  "author": "Roam",
+  "author_url": "https://ro.am",
+  "license": "Apache-2.0",
+  "setup_args": {
+    "ROAM_TOKEN": {
+      "type": "string",
+      "required": true,
+      "input": {
+        "type": "password",
+        "default": "",
+        "placeholder": "rmp-...",
+        "hint": "A Roam personal access token. In Roam, open User Settings > Developer and click Create Personal Access Token."
+      }
+    }
+  },
+  "examples": [
+    {
+      "prompt": "What can you do in Roam?",
+      "call": "{\"tool\": \"list\"}"
+    },
+    {
+      "prompt": "What did we decide about pricing in last week's meetings?",
+      "call": "{\"tool\": \"meeting_search\", \"input\": \"{\\\"query\\\": \\\"pricing decision\\\"}\"}"
+    },
+    {
+      "prompt": "Summarize my most recent Roam meetings and their action items.",
+      "call": "{\"tool\": \"meeting_list\", \"input\": \"{\\\"limit\\\": 5}\"}"
+    },
+    {
+      "prompt": "Find the Roam messages about the launch checklist.",
+      "call": "{\"tool\": \"chat_search\", \"input\": \"{\\\"query\\\": \\\"launch checklist\\\"}\"}"
+    }
+  ],
+  "entrypoint": {
+    "file": "handler.js",
+    "params": {
+      "tool": {
+        "description": "The Roam tool to call: meeting_search, meeting_list, meeting_info, meeting_transcript, chat_search, chat_history or chat_post. Use \"list\" to see each tool's description and arguments.",
+        "type": "string"
+      },
+      "input": {
+        "description": "The tool's arguments, as a JSON object in a string, such as {\"query\": \"pricing\"}. Leave it empty for \"list\" or for a tool called with no arguments.",
+        "type": "string"
+      }
+    }
+  },
+  "imported": true
+}
