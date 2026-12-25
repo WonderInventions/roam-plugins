@@ -31,6 +31,7 @@ integrations against the Roam API.
 | Gemini CLI | [`gemini-extension.json`](gemini-extension.json) | The MCP server and the `roam-hq` skill (`gemini extensions install https://github.com/WonderInventions/roam-plugins`) |
 | Grok Build | [`.grok-plugin/`](.grok-plugin/plugin.json) | The MCP server ([`.mcp.json`](.mcp.json)) and the `roam-hq` skill |
 | Kiro | [`kiro/`](kiro/README.md) | The MCP server, as a Kiro power |
+| Pi | [`pi/`](pi/README.md) | The MCP server and a skill for using it (`pi install npm:@roamhq/pi`) |
 
 [`mcp_config.json`](mcp_config.json) is the server configuration the plugins share.
 

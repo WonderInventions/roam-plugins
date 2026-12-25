@@ -1,0 +1,43 @@
+{
+  "name": "@roamhq/pi",
+  "version": "1.0.0",
+  "description": "Roam Virtual Office for Pi: connects Roam's hosted MCP server for meetings, transcripts, chat and calendar, with a skill for using it.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Roam (https://ro.am)",
+  "homepage": "https://developer.ro.am/docs/integrations/mcp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WonderInventions/roam-plugins.git",
+    "directory": "pi"
+  },
+  "keywords": [
+    "pi-package",
+    "mcp",
+    "roam",
+    "virtual-office",
+    "meetings",
+    "transcripts",
+    "chat",
+    "calendar"
+  ],
+  "files": [
+    "extensions",
+    "skills",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/roam.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  }
+}
