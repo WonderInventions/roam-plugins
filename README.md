@@ -33,6 +33,8 @@ integrations against the Roam API.
 | Grok Build | [`.grok-plugin/`](.grok-plugin/plugin.json) | The MCP server ([`.mcp.json`](.mcp.json)) and the `roam-hq` skill |
 | Kiro | [`kiro/`](kiro/README.md) | The MCP server, as a Kiro power |
 | Pi | [`pi/`](pi/README.md) | The MCP server and a skill for using it (`pi install npm:@roamhq/pi`) |
+| Agent Zero | [`plugin.yaml`](plugin.yaml) | The `roam-hq` skill, and the steps to add the MCP server with a personal access token ([`agent-zero/`](agent-zero/README.md)) |
+||||||| 6471367
 
 [`mcp_config.json`](mcp_config.json) is the server configuration the plugins share.
 

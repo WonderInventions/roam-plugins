@@ -1,0 +1,8 @@
+# Agent Zero's plugin. It reads this file, and skills/, only at a repository's root. See agent-zero/README.md.
+name: roam_virtual_office
+title: Roam Virtual Office
+description: Setup steps for using Roam's hosted MCP server with Agent Zero, and Roam's API skill.
+version: 1.0.0
+settings_sections: []
+per_project_config: false
+per_agent_config: false
