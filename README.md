@@ -34,9 +34,7 @@ integrations against the Roam API.
 | Kiro | [`kiro/`](kiro/README.md) | The MCP server, as a Kiro power |
 | Pi | [`pi/`](pi/README.md) | The MCP server and a skill for using it (`pi install npm:@roamhq/pi`) |
 | Agent Zero | [`plugin.yaml`](plugin.yaml) | The `roam-hq` skill, and the steps to add the MCP server with a personal access token ([`agent-zero/`](agent-zero/README.md)) |
-||||||| 6471367
 | Kiro Crew | [`kiro-crew/`](kiro-crew/README.md) | The MCP server and a skill for working in Roam, as a Kiro Crew app |
-||||||| 6471367
 
 [`mcp_config.json`](mcp_config.json) is the server configuration the plugins share.
 
