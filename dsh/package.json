@@ -1,0 +1,36 @@
+{
+  "name": "dsh-roam-virtual-office",
+  "version": "0.1.0",
+  "description": "Connects DeepSeek Harness to Roam Virtual Office through Roam's hosted MCP server, with browser sign-in from the Plugins page.",
+  "keywords": ["dsh-plugin", "deepseek-harness", "mcp", "roam", "virtual-office"],
+  "homepage": "https://github.com/WonderInventions/roam-plugins/tree/main/dsh#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WonderInventions/roam-plugins.git",
+    "directory": "dsh"
+  },
+  "license": "Apache-2.0",
+  "author": "Roam",
+  "icon": "./icon.svg",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": ["index.js", "cordis.patch.yml", "icon.svg", "locale"],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
