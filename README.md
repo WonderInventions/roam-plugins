@@ -25,6 +25,7 @@ integrations against the Roam API.
 | Cline | [`llms-install.md`](llms-install.md) | The MCP server, set up by Cline from these instructions |
 | Kilo Code | [`kilo.json`](#other-clients) | The MCP server, with OAuth or a personal access token |
 | LangChain | [`langchain/`](langchain/README.md) | `langchain-roamhq`, Roam's tools for LangChain agents |
+| Strands Agents | [`strands/`](strands/README.md) | A guide to the MCP server from a Strands agent |
 | Dify | [`dify/`](dify/README.md) | Roam Virtual Office, a tool plugin that uses a personal access token |
 | Pipecat | [`pipecat/`](pipecat/README.md) | `pipecat-roam`, Roam's read tools for voice agents |
 | AnythingLLM | [`anythingllm/`](anythingllm/roam-virtual-office/README.md) | Roam Virtual Office, an agent skill that uses a personal access token |
