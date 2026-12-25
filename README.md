@@ -19,6 +19,7 @@ integrations against the Roam API.
 | Agent | Package | What it installs |
 | --- | --- | --- |
 | Google Antigravity | [`.antigravity-plugin/`](.antigravity-plugin/plugin.json) | The MCP server and the `roam-hq` skill |
+| DeepSeek Harness | [`dsh/`](dsh/README.md) | The MCP server, with sign-in from the Plugins page |
 | Devin | [`.devin-plugin/`](.devin-plugin/plugin.json) | The MCP server and the `roam-hq` skill |
 | Hermes Agent | [`hermes/`](hermes/README.md) | The MCP server (`hermes plugins install roam`) |
 | Cline | [`llms-install.md`](llms-install.md) | The MCP server, set up by Cline from these instructions |
