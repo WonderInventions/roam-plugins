@@ -1,0 +1,47 @@
+{
+  "name": "roam-virtual-office",
+  "version": "0.1.0",
+  "displayName": "Roam Virtual Office",
+  "description": "Connects Kiro Crew agents to your Roam virtual office: chat, meetings, transcripts, recordings, calendar, events and people. Adds Roam's hosted MCP server and a skill for working with it. You sign in to Roam in the browser, and by default a Roam admin approves a new connection before its tools return data.",
+  "author": "Roam",
+  "license": "Apache-2.0",
+  "minKiroCrewVersion": "0.14.0",
+  "tags": ["productivity", "team", "meetings", "chat", "calendar", "mcp"],
+  "highlights": [
+    "Find what was said and decided in your meetings, from their transcripts and summaries",
+    "Read and search your Roam chats, and post a message when you ask for one",
+    "See your calendar, events and people, and create a calendar event",
+    "Sign in with OAuth in the browser: there is no key to paste",
+    "No backend, install script, cron or UI: nothing from the app runs on your machine"
+  ],
+  "useCases": [
+    "When you need a past decision, ask what was agreed about a topic and get the meeting it came from; the roam-virtual-office skill has the agent name its source",
+    "When you come back after a day away, ask for a summary of the Roam chats and meetings you missed",
+    "When a meeting ends, have the agent draft follow-ups from the transcript, and post them to a Roam chat once you approve the text"
+  ],
+  "configuration": [
+    "Install the app, trust it when asked, then enable it",
+    "In a chat, ask for something from Roam and click Authorize on the banner, then sign in to Roam in the browser",
+    "By default a Roam admin approves a new connection before its tools return data"
+  ],
+  "links": [
+    { "label": "Roam's MCP guide", "url": "https://developer.ro.am/docs/integrations/mcp" },
+    { "label": "Support", "url": "https://ro.am/support" },
+    { "label": "Privacy policy", "url": "https://ro.am/privacy" }
+  ],
+  "iconPath": "assets/icon.png",
+  "screenshots": ["assets/screenshots/mcp-server.png"],
+  "heroImage": "assets/hero-light.png",
+  "heroImageDark": "assets/hero-dark.png",
+  "heroImageDetail": "assets/hero-detail-light.png",
+  "heroImageDetailDark": "assets/hero-detail-dark.png",
+  "skills": ["skills/roam-virtual-office"],
+  "mcpServers": {
+    "roam": {
+      "url": "https://api.ro.am/mcp"
+    }
+  },
+  "permissions": {
+    "network": true
+  }
+}
