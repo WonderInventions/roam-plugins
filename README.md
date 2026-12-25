@@ -19,18 +19,24 @@ integrations against the Roam API.
 | Agent | Package | What it installs |
 | --- | --- | --- |
 | Google Antigravity | [`.antigravity-plugin/`](.antigravity-plugin/plugin.json) | The MCP server and the `roam-hq` skill |
+| DeepSeek Harness | [`dsh/`](dsh/README.md) | The MCP server, with sign-in from the Plugins page |
 | Devin | [`.devin-plugin/`](.devin-plugin/plugin.json) | The MCP server and the `roam-hq` skill |
 | Hermes Agent | [`hermes/`](hermes/README.md) | The MCP server (`hermes plugins install roam`) |
 | Cline | [`llms-install.md`](llms-install.md) | The MCP server, set up by Cline from these instructions |
 | Kilo Code | [`kilo.json`](#other-clients) | The MCP server, with OAuth or a personal access token |
 | LangChain | [`langchain/`](langchain/README.md) | `langchain-roamhq`, Roam's tools for LangChain agents |
+| Strands Agents | [`strands/`](strands/README.md) | A guide to the MCP server from a Strands agent |
 | Dify | [`dify/`](dify/README.md) | Roam Virtual Office, a tool plugin that uses a personal access token |
 | Pipecat | [`pipecat/`](pipecat/README.md) | `pipecat-roam`, Roam's read tools for voice agents |
 | AnythingLLM | [`anythingllm/`](anythingllm/roam-virtual-office/README.md) | Roam Virtual Office, an agent skill that uses a personal access token |
 | Gemini CLI | [`gemini-extension.json`](gemini-extension.json) | The MCP server and the `roam-hq` skill (`gemini extensions install https://github.com/WonderInventions/roam-plugins`) |
 | Grok Build | [`.grok-plugin/`](.grok-plugin/plugin.json) | The MCP server ([`.mcp.json`](.mcp.json)) and the `roam-hq` skill |
 | Kiro | [`kiro/`](kiro/README.md) | The MCP server, as a Kiro power |
+| Pi | [`pi/`](pi/README.md) | The MCP server and a skill for using it (`pi install npm:@roamhq/pi`) |
+| Agent Zero | [`plugin.yaml`](plugin.yaml) | The `roam-hq` skill, and the steps to add the MCP server with a personal access token ([`agent-zero/`](agent-zero/README.md)) |
+||||||| 6471367
 | Kiro Crew | [`kiro-crew/`](kiro-crew/README.md) | The MCP server and a skill for working in Roam, as a Kiro Crew app |
+||||||| 6471367
 
 [`mcp_config.json`](mcp_config.json) is the server configuration the plugins share.
 
