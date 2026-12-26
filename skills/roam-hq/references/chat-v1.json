@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "API",
-    "description": "The Roam API provides chat and user management capabilities for building powerful integrations with your Roam Virtual Office.\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n\nSee the [Migration Guide](/docs/guides/migration-v0-to-v1) for details on upgrading from v0.\n\nActing people and automated actors share one principal contract. See\n[Identity & Principals](/docs/guides/identity-and-principals) for `userId`\ntaxonomy, directory versus hydration behavior, and bot-loop guidance.\n\n## Base URL\n\n```\nhttps://api.ro.am/v1\n```\n\n## API version\n\nWithin the `/v1` generation, response and webhook shapes are pinned by a **dated\nversion string** (`YYYY-MM-DD`). The current default for new integrations is:\n\n```\n2026-12-01\n```\n\nEvery REST response includes a `Roam-Version` header with the version that shaped\nthe body. To pin a request explicitly:\n\n```bash\ncurl -H \"Authorization: Bearer $ROAM_TOKEN\" \\\n  -H \"Roam-Version: 2026-12-01\" \\\n  https://api.ro.am/v1/token.info\n```\n\nEach API client is created on the latest version available at that time and\n**never advances automatically**. Webhook delivery shapes are pinned at\nsubscribe time. Full rules, resolution order, and support window:\n[API Versioning](/docs/guides/api-versioning).\n\n## Authentication\n\nEvery request carries a bearer token — an organization API key, an OAuth access\ntoken, or a Personal Access Token:\n\n```\nAuthorization: Bearer YOUR_TOKEN\n```\n\nCreate API clients in **Roam Administration > Developer**. See\n[OAuth & Authentication](/docs/guides/oauth) for the authorization flows and\n[Scopes](/docs/guides/scopes) for the permission catalog.\n\n### Authentication failures\n\nFailed authentication returns HTTP `401 Unauthorized` with a machine-readable\n`error` catalog code. Distinguish these cases:\n\n| Code | Meaning | Client action |\n|------|---------|---------------|\n| `not_authed` | No `Authorization: Bearer` token was sent | Attach a token and retry |\n| `invalid_token` | Token is unknown, malformed, or expired | Obtain a new token ([refresh OAuth](/docs/guides/oauth#refresh-tokens), create a new API key / PAT) |\n| `token_revoked` | Token is **permanently** unusable — e.g. the owning person was archived or deleted, or the API client was archived | **Discard the token** and re-authenticate; retrying with the same token will never succeed |\n\nResponses with `invalid_token` or `token_revoked` also include:\n\n```http\nWWW-Authenticate: Bearer error=\"invalid_token\"\n```\n\nper [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750). Use that header\n(or the body `error` field) to stop retry loops on dead credentials.\n\n## Access Models\n\nEvery integration is backed by an **API client**, created in **Roam Administration →\nDeveloper** by a workspace admin. A client has one of two authorization types:\n\n- **API Key** — A long-lived secret for server-to-server integrations that act as the app\n  itself. No user authorization step.\n- **OAuth** — A client ID and secret for apps that are authorized per install, by an admin\n  (organization access) or by an individual user (personal access), and that can be revoked\n  or uninstalled.\n\nPersonal Access Tokens are a third credential, created by users under **User Settings →\nDeveloper** when workspace policy allows, without registering an OAuth app.\n\nThose credentials map onto the two access models Roam APIs support:\n\n- **Organization access** — For admin-built integrations that operate across the entire workspace. The integration acts as an app with its own bot persona. Authenticate with an API Key or OAuth (admin consent).\n- **Personal access** — For integrations that act on behalf of a specific user, seeing only that user's data and posting as the user's personal bot. Authenticate with OAuth or a Personal Access Token (user consent).\n\nA single OAuth app can support both models. The access model is selected when the user authorizes the app.\n\nSee the [Access Models guide](/docs/guides/access-models) for a full comparison, endpoint compatibility matrix, and guidance on choosing the right model. Chat membership (REST and webhooks, org vs personal, Slack bot-token vs user-token mapping) is the [Chat guide](/docs/guides/chat).\n\n## Response shape\n\nSuccessful JSON responses include `\"ok\": true`. Errors return\n`\"ok\": false` with a machine-readable `error` code. List endpoints use\n**opaque** `cursor` / `nextCursor` values — do not parse or construct them.\nFull details: [Responses and Errors](/docs/guides/responses-and-errors).\n\n```json\n{ \"ok\": true, \"…\": \"…\" }\n{ \"ok\": false, \"error\": \"invalid_token\" }\n```\n\n## Pagination\n\nList endpoints return paginated results. The pagination style varies by endpoint:\n\n**Cursor-based pagination** (most endpoints):\n\n- `cursor`: Opaque string from a previous response's `nextCursor` field. Do not parse or construct cursors yourself.\n- `limit`: Number of results per page. Default is typically 10, maximum is typically 100.\n\nAn invalid or expired cursor returns `400` with `error: \"invalid_cursor\"` — restart\npagination without a cursor.\n\n**Date-range pagination** (some endpoints like `chat.history`):\n\n- `after`: Return items after this date (RFC3339 or YYYY-MM-DD format)\n- `before`: Return items before this date\n- `ascending` (where supported): `true` returns oldest first and `false` returns newest first,\n  even when `after` is specified. Send the same value on every page; the cursor does not carry\n  the direction.\n- When `ascending` is omitted, endpoints that support it return oldest first if `after` is\n  specified and newest first otherwise.\n\nCheck individual endpoint documentation for specific pagination parameters and limits.\n\n## Rate Limiting\n\nAPI requests are rate limited to prevent abuse.\n\n**Global (all credential types)**\n\n- **Burst**: 10 requests\n- **Sustained rate**: 1 request per second\n\n**Personal Access Tokens (additional)**\n\nPATs also have a **daily quota of 1,000 requests per day**.\n\nEvery response — success and `429` — carries quota headers for the burst\nbucket. `Retry-After` is sent only on `429`.\n\nA successful request looks like:\n\n```http\nHTTP/1.1 200 OK\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 7\nX-RateLimit-Reset: 1776556801\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=7\n```\n\nA burst rejection looks like:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 10\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: 1776556810\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=0;t=10\n\n{\"ok\":false,\"error\":\"ratelimited\"}\n```\n\n| Header | Meaning | Example |\n| --- | --- | --- |\n| `X-RateLimit-Limit` | Burst size | `10` |\n| `X-RateLimit-Remaining` | Tokens left in the burst bucket (`0`–`10`) | `7` |\n| `X-RateLimit-Reset` | Unix epoch seconds (UTC) when another burst token is available | `1776556801` |\n| `Retry-After` | Seconds to wait after a `429`. Honor this over `Reset`. Typical burst wait is `10`. | `10` |\n| `RateLimit-Policy` | IETF draft policy list (`q` = quota, `w` = window seconds) | `\"burst\";q=10;w=1` |\n| `RateLimit` | IETF draft remaining (`r`). `t` (seconds until more quota) is present only when `r` is 0 | `\"burst\";r=7` |\n\nPATs add a `\"day\"` policy on the IETF headers for the daily quota.\nThere is no custom `X-RateLimit-*-Day` trio — `X-RateLimit-*` is always\nthe burst bucket.\n\n```http\nRateLimit-Policy: \"burst\";q=10;w=1, \"day\";q=1000;w=86400\nRateLimit: \"burst\";r=7, \"day\";r=847\n```\n\n`Remaining` is a hint from the appserver process that handled the request.\nReplicas do not share counters, so a follow-up request may see a different\ncount. `Retry-After` on `429` is the authoritative wait.\n\nRepeated abuse may enter a short **tarpit** (delayed responses) before\nfurther requests are dropped.\n\n**Best practices:**\n\n- Honor `Retry-After` on `429`; do not retry sooner\n- Use `X-RateLimit-Remaining` (or `RateLimit` `r=`) to slow down before you\n  hit the ceiling\n- Batch operations where possible to reduce request count\n- For PATs, stay well under the daily 1000 budget for long-running sync jobs\n\n## Common Error Responses\n\nErrors return `\"ok\": false` and a machine-readable `error` catalog code — not a\nfree-text sentence. Branch on `error` rather than parsing prose.\n\n```json\n{ \"ok\": false, \"error\": \"invalid_parameter\" }\n```\n\nStatus codes follow these conventions:\n\n| Status | Meaning |\n|--------|---------|\n| `400 Bad Request` | Invalid request (malformed or missing parameters) |\n| `401 Unauthorized` | Missing or invalid credentials (see [Authentication failures](#authentication-failures)) |\n| `403 Forbidden` | Valid auth, but the token lacks the required scope or access to the target resource |\n| `404 Not Found` | Resource not found |\n| `413 Payload Too Large` | Request body or message text too large |\n| `429 Too Many Requests` | Rate limited (see [Rate Limiting](#rate-limiting)) |\n| `500 Internal Server Error` | Internal error |\n\nFull envelope and `missing_scope` details: [Responses and\nErrors](/docs/guides/responses-and-errors). The complete code catalog is in the\n[Error Codes guide](/docs/guides/error-codes).\n\n## Addressing\n\nThe API uses two addressing concepts:\n\n- **Chat** (`chatId`): A conversation (DM, multi-DM, or group chat). Use for retrieving history or posting to an existing conversation.\n- **Address** (`userId`, `groupId`): A destination for new messages. Use `userId` to DM a user or `groupId` to post to a group chat.\n\nWhen posting a message, you can use either a `chatId` (to continue an existing conversation) or a `userId`/`groupId` (to start or continue a conversation with that destination).\n\n## Replies & Threads\n\nMessages can be replies to other messages. The API distinguishes between two types:\n\n- **Thread replies** (`threadTimestamp`): Group chats, DMs and Multi-DMs support threads. The `threadTimestamp` field contains the timestamp of the parent message that started the thread. All replies in that thread share the same `threadTimestamp`.\n\n- **Quoted replies** (`replyTimestamp`): A message can quote another message inline, anywhere in a DM or Multi-DM, or inside a channel thread. In a thread, it quotes the thread's root or another reply in that thread. This does not start a thread.\n\nWhen receiving webhook events, check for `threadTimestamp` to identify thread replies. When posting a reply, include `threadTimestamp` to reply within an existing thread.\n\n## Endpoints Overview\n\n### Chat & Messaging\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/chat.list`](/docs/api/chat-list) | GET | List all accessible chats (DMs, MultiDMs, Group chats) |\n| [`/chat.post`](/docs/api/chat-post) | POST | Send or schedule a message (text, Block Kit, or poll) to any chat, group, or user |\n| [`/chat.sendMessage`](/docs/api/chat-send-message) | POST | **Legacy** — prefer `/chat.post` |\n| [`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) | POST | Post a private \"only you can see this\" message to one member of a chat |\n| [`/chat.scheduled.list`](/docs/api/chat-scheduled-list) | GET | List pending scheduled messages created via `chat.post`'s `sendAt` |\n| [`/chat.scheduled.cancel`](/docs/api/chat-scheduled-cancel) | POST | Cancel a pending scheduled message before it sends |\n| [`/chat.startStream`](/docs/api/chat-start-stream) | POST | Start a streaming message; returns a stream ID |\n| [`/chat.appendStream`](/docs/api/chat-append-stream) | POST | Append a text chunk to an open stream |\n| [`/chat.stopStream`](/docs/api/chat-stop-stream) | POST | Finalize a stream into a single persisted message |\n| [`/chat.update`](/docs/api/chat-update) | POST | Edit a previously posted bot message |\n| [`/chat.delete`](/docs/api/chat-delete) | POST | Delete a previously posted bot message |\n| [`/chat.typing`](/docs/api/chat-typing) | POST | Show typing indicator to other participants |\n| [`/mention.handle.set`](/docs/api/mention-handle-set) | POST | Set this personal bot's @name, and whether chat shows the bot or the owner (Personal only) |\n| [`/chat.markRead`](/docs/api/chat-mark-read) | POST | Mark a chat or thread read for the token's owner (Personal tokens only) |\n| [`/chat.markUnread`](/docs/api/chat-mark-unread) | POST | Mark a chat or thread unread from a message for the token's owner (Personal tokens only) |\n| [`/chat.thread.subscribe`](/docs/api/chat-thread-subscribe) | POST | Subscribe the token's owner to a thread (Personal tokens only) |\n| [`/chat.thread.unsubscribe`](/docs/api/chat-thread-unsubscribe) | POST | Unsubscribe the token's owner from a thread (Personal tokens only) |\n| [`/chat.history`](/docs/api/chat-history) | GET | Retrieve message history for a chat |\n| [`/chat.search`](/docs/api/chat-search) | POST | Full-text search over the user's accessible messages |\n| [`/chat.link.resolve`](/docs/api/chat-link-resolve) | POST | Resolve a Roam chat deep link to a message reference |\n| [`/chat.link.create`](/docs/api/chat-link-create) | POST | Create a shareable Roam link to a chat message |\n| [`/chat.unfurl`](/docs/api/chat-unfurl) | POST | Attach rich previews to links in an existing message |\n| [`/reaction.add`](/docs/api/reaction-add) | POST | Add emoji reaction to a message |\n| [`/reaction.remove`](/docs/api/reaction-remove) | POST | Remove emoji reaction from a message |\n| [`/reaction.list`](/docs/api/reaction-list) | GET | List all reactions on a message |\n| [`/asset.create`](/docs/api/asset-create) | POST | Create a file upload for a chat attachment, story, avatar, or workspace emoji |\n| [`/emoji.list`](/docs/api/emoji-list) | GET | List workspace emoji |\n| [`/emoji.create`](/docs/api/emoji-create) | POST | Register an uploaded image as workspace emoji |\n| [`/emoji.delete`](/docs/api/emoji-delete) | POST | Delete workspace emoji |\n| [`/item.upload`](/docs/api/item-upload) | POST | Upload a file (raw bytes) to attach to a message |\n| [`/story.post`](/docs/api/story-post) | POST | Post a story as the authenticated user (Personal tokens only) |\n\n### Groups & Group Chats\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/group.list`](/docs/api/group-list) | GET | List accessible groups |\n| [`/groups.list`](/docs/api/groups-list) | GET | **Legacy** — prefer `/group.list` (raw array response) |\n| [`/group.info`](/docs/api/group-info) | GET | Get group details by ID or name |\n| [`/group.create`](/docs/api/group-create) | POST | Create a new group chat |\n| [`/group.rename`](/docs/api/group-rename) | POST | Rename an existing group |\n| [`/group.archive`](/docs/api/group-archive) | POST | Archive a group |\n| [`/group.members`](/docs/api/group-members) | GET | List members in a group with roles |\n| [`/group.add`](/docs/api/group-add) | POST | Add members or admins to a group |\n| [`/group.join`](/docs/api/group-join) | POST | Join a public group as the calling identity |\n| [`/group.remove`](/docs/api/group-remove) | POST | Remove members from a group |\n\n### Guest Badges\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/guest.badge.create`](/docs/api/guest-badge-create) | POST | Grant a Guest Badge (not an On-Air event guest) |\n| [`/guest.badge.list`](/docs/api/guest-badge-list) | GET | List issued Guest Badges |\n| [`/guest.badge.update`](/docs/api/guest-badge-update) | POST | Update `visitPermission` on an existing grant |\n| [`/guest.badge.revoke`](/docs/api/guest-badge-revoke) | POST | Revoke a Guest Badge (idempotent `{revoked}`) |\n\n### Users\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/user.list`](/docs/api/user-list) | GET | List members or hydrate explicit principal IDs |\n| [`/user.info`](/docs/api/user-info) | GET | Resolve a principal by ID or a member by email |\n| [`/user.status.set`](/docs/api/user-status-set) | POST | Set Will Return Today / Out of Roam |\n| [`/user.status.clear`](/docs/api/user-status-clear) | POST | Clear Will Return / Out of Roam (idempotent 204) |\n| [`/user.statusBubble.set`](/docs/api/user-status-bubble-set) | POST | Set a status bubble |\n| [`/user.statusBubble.get`](/docs/api/user-status-bubble-get) | GET | Get a status bubble |\n| [`/user.statusBubble.clear`](/docs/api/user-status-bubble-clear) | POST | Clear a status bubble |\n| [`/user.activity.set`](/docs/api/user-activity-set) | POST | Paint a badge / optional glow / optional DND on a user's seat |\n| [`/user.activity.clear`](/docs/api/user-activity-clear) | POST | End an external activity (idempotent 204) |\n| [`/user.activity.list`](/docs/api/user-activity-list) | GET | List a user's live external activities |\n| [`/userauditlog.list`](/docs/api/userauditlog-list) | GET | List user audit log entries |\n| [`/messageevent.export`](/docs/api/messageevent-export) | POST | Export daily message archives (JSON Lines) |\n\n### W!N Points\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/points.send`](/docs/api/points-send) | POST | Send points to one teammate from your giving allowance |\n| [`/points.summary`](/docs/api/points-summary) | GET | View your balance, giving allowance, and reset time |\n\n### Meetings\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/conversation.list`](/docs/api/conversation-list) | GET | List conversations (meetings) with participants |\n| [`/meeting.list`](/docs/api/meeting-list) | GET | List meetings |\n| [`/recording.list`](/docs/api/recording-list) | GET | **Legacy** — prefer `/meeting.list` / `/meeting.info` |\n| [`/meeting.info`](/docs/api/meeting-info) | GET | Get meeting details with summary, action items, and chapters |\n| [`/meeting.participants`](/docs/api/meeting-participants) | GET | Paginate through meeting participants |\n| [`/meeting.transcript`](/docs/api/meeting-transcript) | GET | Get meeting transcript (JSON or WebVTT) |\n| [`/meeting.search`](/docs/api/meeting-search) | GET | AI-powered meeting search (Personal access only) |\n| [`/meeting.prompt`](/docs/api/meeting-prompt) | POST | Ask AI questions about a meeting transcript |\n| [`/meeting.shareLink`](/docs/api/meeting-share-link) | POST | Get (or create) a shareable link for a meeting |\n| [`/meeting.link.create`](/docs/api/meeting-link-create) | POST | Create a meeting link |\n| [`/meeting.link.info`](/docs/api/meeting-link-info) | POST | Get details for a meeting link |\n| [`/meeting.link.update`](/docs/api/meeting-link-update) | POST | Update a meeting link |\n| [`/calendar.event.create`](/docs/api/calendar-event-create) | POST | Create a calendar event with a Roam meeting link |\n| [`/calendar.list`](/docs/api/calendar-list) | GET | List events from the user's connected calendars |\n| [`/lobby.list`](/docs/api/lobby-list) | GET | List active lobbies |\n| [`/lobby.booking.list`](/docs/api/lobby-booking-list) | GET | List bookings for a lobby |\n\n### Magicasts\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/magicast.list`](/docs/api/magicast-list) | GET | List magicasts |\n| [`/magicast.info`](/docs/api/magicast-info) | GET | Get magicast details, transcript, and video |\n| [`/magicast.shareLink`](/docs/api/magicast-share-link) | POST | Get (or create) a shareable player link |\n\n### Folders\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/folder.list`](/docs/api/folder-list) | GET | List folders of meetings and Magicasts |\n| [`/folder.info`](/docs/api/folder-info) | GET | Get a folder by ID |\n| [`/folder.contents`](/docs/api/folder-contents) | GET | List meetings and Magicasts filed in a folder |\n| [`/folder.members`](/docs/api/folder-members) | GET | List a folder's members and roles |\n| [`/folder.create`](/docs/api/folder-create) | POST | Create a folder |\n| [`/folder.rename`](/docs/api/folder-rename) | POST | Rename a folder |\n| [`/folder.delete`](/docs/api/folder-delete) | POST | Delete a folder |\n| [`/folder.addContents`](/docs/api/folder-add-contents) | POST | File meetings and Magicasts into a folder |\n| [`/folder.removeContents`](/docs/api/folder-remove-contents) | POST | Remove meetings and Magicasts from a folder |\n| [`/folder.addMembers`](/docs/api/folder-add-members) | POST | Add folder members or change their roles |\n| [`/folder.removeMembers`](/docs/api/folder-remove-members) | POST | Remove folder members |\n\n### Ticker\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/ticker.list`](/docs/api/ticker-list) | GET | List the posts on the ticker |\n| [`/ticker.post`](/docs/api/ticker-post) | POST | Add a post to the ticker |\n| [`/ticker.delete`](/docs/api/ticker-delete) | POST | Delete a post your integration created |\n\n### App Management\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/token.info`](/docs/api/token-info) | GET | Get info about the current access token |\n| [`/token.revoke`](/docs/api/token-revoke) | POST | Revoke access token |\n| [`/webhook.list`](/docs/webhooks/webhook-list) | GET | List webhook subscriptions |\n| [`/webhook.subscribe`](/docs/webhooks/webhook-subscribe) | POST | Create or update a webhook subscription (dotted event names) |\n| [`/webhook.unsubscribe`](/docs/webhooks/webhook-unsubscribe) | POST | Remove a webhook subscription |\n| [`/webhook.deliveries`](/docs/webhooks/webhook-deliveries) | GET | List failed deliveries |\n\n## Common Use Cases\n\n### Build a Chat Bot\nCreate an OAuth app with `chat:read` and `chat:send_message` scopes, configure a webhook URL to receive messages, then respond programmatically.\n- Subscribe to [`chat.message`](/docs/webhooks/chat-message) events\n- Use [`/reaction.add`](/docs/api/reaction-add) to acknowledge receipt\n- Use [`/chat.typing`](/docs/api/chat-typing) to show typing indicator\n- Use [`/chat.post`](/docs/api/chat-post) to send a response\n\n#### Responding privately\nTo reply so that only one person sees it — validation errors, permission\nwarnings, \"here's how to use this command\" help — use\n[`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) with the `chatId` and\nthe `userId` of the person to address. The recipient sees the message in the\nshared chat under an \"Only you can see this\" header; nobody else sees\nanything, and nothing is stored in history. Ephemeral messages are\nbest-effort and desktop/web-only — anything the recipient must durably\nreceive belongs in a DM (`/chat.post` with `userIds`) instead.\n\n---\nHave questions? Contact us via [Team Roam Support Chat](https://ro.am/support/contact-us).\n",
+    "description": "The Roam API provides chat and user management capabilities for building powerful integrations with your Roam Virtual Office.\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n\nSee the [Migration Guide](/docs/guides/migration-v0-to-v1) for details on upgrading from v0.\n\nActing people and automated actors share one principal contract. See\n[Identity & Principals](/docs/guides/identity-and-principals) for `userId`\ntaxonomy, directory versus hydration behavior, and bot-loop guidance.\n\n## Base URL\n\n```\nhttps://api.ro.am/v1\n```\n\n## API version\n\nWithin the `/v1` generation, response and webhook shapes are pinned by a **dated\nversion string** (`YYYY-MM-DD`). The current default for new integrations is:\n\n```\n2026-12-11\n```\n\nEvery REST response includes a `Roam-Version` header with the version that shaped\nthe body. To pin a request explicitly:\n\n```bash\ncurl -H \"Authorization: Bearer $ROAM_TOKEN\" \\\n  -H \"Roam-Version: 2026-12-11\" \\\n  https://api.ro.am/v1/token.info\n```\n\nEach API client is created on the latest version available at that time and\n**never advances automatically**. Webhook delivery shapes are pinned at\nsubscribe time. Full rules, resolution order, and support window:\n[API Versioning](/docs/guides/api-versioning).\n\n## Authentication\n\nEvery request carries a bearer token — an organization API key, an OAuth access\ntoken, or a Personal Access Token:\n\n```\nAuthorization: Bearer YOUR_TOKEN\n```\n\nCreate API clients in **Roam Administration > Developer**. See\n[OAuth & Authentication](/docs/guides/oauth) for the authorization flows and\n[Scopes](/docs/guides/scopes) for the permission catalog.\n\n### Authentication failures\n\nFailed authentication returns HTTP `401 Unauthorized` with a machine-readable\n`error` catalog code. Distinguish these cases:\n\n| Code | Meaning | Client action |\n|------|---------|---------------|\n| `not_authed` | No `Authorization: Bearer` token was sent | Attach a token and retry |\n| `invalid_token` | Token is unknown, malformed, or expired | Obtain a new token ([refresh OAuth](/docs/guides/oauth#refresh-tokens), create a new API key / PAT) |\n| `token_revoked` | Token is **permanently** unusable — e.g. the owning person was archived or deleted, or the API client was archived | **Discard the token** and re-authenticate; retrying with the same token will never succeed |\n\nResponses with `invalid_token` or `token_revoked` also include:\n\n```http\nWWW-Authenticate: Bearer error=\"invalid_token\"\n```\n\nper [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750). Use that header\n(or the body `error` field) to stop retry loops on dead credentials.\n\n## Access Models\n\nEvery integration is backed by an **API client**, created in **Roam Administration →\nDeveloper** by a workspace admin. A client has one of two authorization types:\n\n- **API Key** — A long-lived secret for server-to-server integrations that act as the app\n  itself. No user authorization step.\n- **OAuth** — A client ID and secret for apps that are authorized per install, by an admin\n  (organization access) or by an individual user (personal access), and that can be revoked\n  or uninstalled.\n\nPersonal Access Tokens are a third credential, created by users under **User Settings →\nDeveloper** when workspace policy allows, without registering an OAuth app.\n\nThose credentials map onto the two access models Roam APIs support:\n\n- **Organization access** — For admin-built integrations that operate across the entire workspace. The integration acts as an app with its own bot persona. Authenticate with an API Key or OAuth (admin consent).\n- **Personal access** — For integrations that act on behalf of a specific user, seeing only that user's data and posting as the user's personal bot. Authenticate with OAuth or a Personal Access Token (user consent).\n\nA single OAuth app can support both models. The access model is selected when the user authorizes the app.\n\nSee the [Access Models guide](/docs/guides/access-models) for a full comparison, endpoint compatibility matrix, and guidance on choosing the right model. Chat membership (REST and webhooks, org vs personal, Slack bot-token vs user-token mapping) is the [Chat guide](/docs/guides/chat).\n\n## Response shape\n\nSuccessful JSON responses include `\"ok\": true`. Errors return\n`\"ok\": false` with a machine-readable `error` code. List endpoints use\n**opaque** `cursor` / `nextCursor` values — do not parse or construct them.\nFull details: [Responses and Errors](/docs/guides/responses-and-errors).\n\n```json\n{ \"ok\": true, \"…\": \"…\" }\n{ \"ok\": false, \"error\": \"invalid_token\" }\n```\n\n## Pagination\n\nList endpoints return paginated results. The pagination style varies by endpoint:\n\n**Cursor-based pagination** (most endpoints):\n\n- `cursor`: Opaque string from a previous response's `nextCursor` field. Do not parse or construct cursors yourself.\n- `limit`: Number of results per page. Default is typically 10, maximum is typically 100.\n\nAn invalid or expired cursor returns `400` with `error: \"invalid_cursor\"` — restart\npagination without a cursor.\n\n**Date-range pagination** (some endpoints like `chat.history`):\n\n- `after`: Return items after this date (RFC3339 or YYYY-MM-DD format)\n- `before`: Return items before this date\n- `ascending` (where supported): `true` returns oldest first and `false` returns newest first,\n  even when `after` is specified. Send the same value on every page; the cursor does not carry\n  the direction.\n- When `ascending` is omitted, endpoints that support it return oldest first if `after` is\n  specified and newest first otherwise.\n\nCheck individual endpoint documentation for specific pagination parameters and limits.\n\n## Rate Limiting\n\nAPI requests are rate limited to prevent abuse.\n\n**Global (all credential types)**\n\n- **Burst**: 10 requests\n- **Sustained rate**: 1 request per second\n\n**Personal Access Tokens (additional)**\n\nPATs also have a **daily quota of 1,000 requests per day**.\n\nEvery response — success and `429` — carries quota headers for the burst\nbucket. `Retry-After` is sent only on `429`.\n\nA successful request looks like:\n\n```http\nHTTP/1.1 200 OK\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 7\nX-RateLimit-Reset: 1776556801\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=7\n```\n\nA burst rejection looks like:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 10\nX-RateLimit-Limit: 10\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: 1776556810\nRateLimit-Policy: \"burst\";q=10;w=1\nRateLimit: \"burst\";r=0;t=10\n\n{\"ok\":false,\"error\":\"ratelimited\"}\n```\n\n| Header | Meaning | Example |\n| --- | --- | --- |\n| `X-RateLimit-Limit` | Burst size | `10` |\n| `X-RateLimit-Remaining` | Tokens left in the burst bucket (`0`–`10`) | `7` |\n| `X-RateLimit-Reset` | Unix epoch seconds (UTC) when another burst token is available | `1776556801` |\n| `Retry-After` | Seconds to wait after a `429`. Honor this over `Reset`. Typical burst wait is `10`. | `10` |\n| `RateLimit-Policy` | IETF draft policy list (`q` = quota, `w` = window seconds) | `\"burst\";q=10;w=1` |\n| `RateLimit` | IETF draft remaining (`r`). `t` (seconds until more quota) is present only when `r` is 0 | `\"burst\";r=7` |\n\nPATs add a `\"day\"` policy on the IETF headers for the daily quota.\nThere is no custom `X-RateLimit-*-Day` trio — `X-RateLimit-*` is always\nthe burst bucket.\n\n```http\nRateLimit-Policy: \"burst\";q=10;w=1, \"day\";q=1000;w=86400\nRateLimit: \"burst\";r=7, \"day\";r=847\n```\n\n`Remaining` is a hint from the appserver process that handled the request.\nReplicas do not share counters, so a follow-up request may see a different\ncount. `Retry-After` on `429` is the authoritative wait.\n\nRepeated abuse may enter a short **tarpit** (delayed responses) before\nfurther requests are dropped.\n\n**Best practices:**\n\n- Honor `Retry-After` on `429`; do not retry sooner\n- Use `X-RateLimit-Remaining` (or `RateLimit` `r=`) to slow down before you\n  hit the ceiling\n- Batch operations where possible to reduce request count\n- For PATs, stay well under the daily 1000 budget for long-running sync jobs\n\n## Common Error Responses\n\nErrors return `\"ok\": false` and a machine-readable `error` catalog code — not a\nfree-text sentence. Branch on `error` rather than parsing prose.\n\n```json\n{ \"ok\": false, \"error\": \"invalid_parameter\" }\n```\n\nStatus codes follow these conventions:\n\n| Status | Meaning |\n|--------|---------|\n| `400 Bad Request` | Invalid request (malformed or missing parameters) |\n| `401 Unauthorized` | Missing or invalid credentials (see [Authentication failures](#authentication-failures)) |\n| `403 Forbidden` | Valid auth, but the token lacks the required scope or access to the target resource |\n| `404 Not Found` | Resource not found |\n| `413 Payload Too Large` | Request body or message text too large |\n| `429 Too Many Requests` | Rate limited (see [Rate Limiting](#rate-limiting)) |\n| `500 Internal Server Error` | Internal error |\n\nFull envelope and `missing_scope` details: [Responses and\nErrors](/docs/guides/responses-and-errors). The complete code catalog is in the\n[Error Codes guide](/docs/guides/error-codes).\n\n## Addressing\n\nThe API uses two addressing concepts:\n\n- **Chat** (`chatId`): A conversation (DM, multi-DM, or group chat). Use for retrieving history or posting to an existing conversation.\n- **Address** (`userId`, `groupId`): A destination for new messages. Use `userId` to DM a user or `groupId` to post to a group chat.\n\nWhen posting a message, you can use either a `chatId` (to continue an existing conversation) or a `userId`/`groupId` (to start or continue a conversation with that destination).\n\n## Replies & Threads\n\nMessages can be replies to other messages. The API distinguishes between two types:\n\n- **Thread replies** (`threadTimestamp`): Group chats, DMs and Multi-DMs support threads. The `threadTimestamp` field contains the timestamp of the parent message that started the thread. All replies in that thread share the same `threadTimestamp`.\n\n- **Quoted replies** (`replyTimestamp`): A message can quote another message inline, anywhere in a DM or Multi-DM, or inside a channel thread. In a thread, it quotes the thread's root or another reply in that thread. This does not start a thread.\n\nWhen receiving webhook events, check for `threadTimestamp` to identify thread replies. When posting a reply, include `threadTimestamp` to reply within an existing thread.\n\n## Endpoints Overview\n\n### Chat & Messaging\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/chat.list`](/docs/api/chat-list) | GET | List all accessible chats (DMs, MultiDMs, Group chats) |\n| [`/chat.info`](/docs/api/chat-info) | GET | Get a chat's type, name and group by its ID |\n| [`/chat.post`](/docs/api/chat-post) | POST | Send or schedule a message (text, Block Kit, or poll) to any chat, group, or user |\n| [`/chat.sendMessage`](/docs/api/chat-send-message) | POST | **Legacy** — prefer `/chat.post` |\n| [`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) | POST | Post a private \"only you can see this\" message to one member of a chat |\n| [`/chat.scheduled.list`](/docs/api/chat-scheduled-list) | GET | List pending scheduled messages created via `chat.post`'s `sendAt` |\n| [`/chat.scheduled.cancel`](/docs/api/chat-scheduled-cancel) | POST | Cancel a pending scheduled message before it sends |\n| [`/chat.startStream`](/docs/api/chat-start-stream) | POST | Start a streaming message; returns a stream ID |\n| [`/chat.appendStream`](/docs/api/chat-append-stream) | POST | Append a text chunk to an open stream |\n| [`/chat.stopStream`](/docs/api/chat-stop-stream) | POST | Finalize a stream into a single persisted message |\n| [`/chat.update`](/docs/api/chat-update) | POST | Edit a previously posted bot message |\n| [`/chat.delete`](/docs/api/chat-delete) | POST | Delete a previously posted bot message |\n| [`/chat.typing`](/docs/api/chat-typing) | POST | Show typing indicator to other participants |\n| [`/mention.handle.set`](/docs/api/mention-handle-set) | POST | Set this personal bot's @name, and whether chat shows the bot or the owner (Personal only) |\n| [`/chat.markRead`](/docs/api/chat-mark-read) | POST | Mark a chat or thread read for the token's owner (Personal tokens only) |\n| [`/chat.markUnread`](/docs/api/chat-mark-unread) | POST | Mark a chat or thread unread from a message for the token's owner (Personal tokens only) |\n| [`/chat.thread.subscribe`](/docs/api/chat-thread-subscribe) | POST | Subscribe the token's owner to a thread (Personal tokens only) |\n| [`/chat.thread.unsubscribe`](/docs/api/chat-thread-unsubscribe) | POST | Unsubscribe the token's owner from a thread (Personal tokens only) |\n| [`/chat.history`](/docs/api/chat-history) | GET | Retrieve message history for a chat |\n| [`/chat.search`](/docs/api/chat-search) | POST | Full-text search over the user's accessible messages |\n| [`/chat.link.resolve`](/docs/api/chat-link-resolve) | POST | Resolve a Roam chat deep link to a message reference |\n| [`/chat.link.create`](/docs/api/chat-link-create) | POST | Create a shareable Roam link to a chat message |\n| [`/chat.unfurl`](/docs/api/chat-unfurl) | POST | Attach rich previews to links in an existing message |\n| [`/reaction.add`](/docs/api/reaction-add) | POST | Add emoji reaction to a message |\n| [`/reaction.remove`](/docs/api/reaction-remove) | POST | Remove emoji reaction from a message |\n| [`/reaction.list`](/docs/api/reaction-list) | GET | List all reactions on a message |\n| [`/asset.create`](/docs/api/asset-create) | POST | Create a file upload for a chat attachment, story, avatar, or workspace emoji |\n| [`/emoji.list`](/docs/api/emoji-list) | GET | List workspace emoji |\n| [`/emoji.create`](/docs/api/emoji-create) | POST | Register an uploaded image as workspace emoji |\n| [`/emoji.delete`](/docs/api/emoji-delete) | POST | Delete workspace emoji |\n| [`/item.upload`](/docs/api/item-upload) | POST | Upload a file (raw bytes) to attach to a message |\n| [`/story.post`](/docs/api/story-post) | POST | Post a story as the authenticated user (Personal tokens only) |\n\n### Groups & Group Chats\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/group.list`](/docs/api/group-list) | GET | List accessible groups |\n| [`/groups.list`](/docs/api/groups-list) | GET | **Legacy** — prefer `/group.list` (raw array response) |\n| [`/group.info`](/docs/api/group-info) | GET | Get group details by ID or name |\n| [`/group.create`](/docs/api/group-create) | POST | Create a new group chat |\n| [`/group.rename`](/docs/api/group-rename) | POST | Rename an existing group |\n| [`/group.archive`](/docs/api/group-archive) | POST | Archive a group |\n| [`/group.members`](/docs/api/group-members) | GET | List members in a group with roles |\n| [`/group.add`](/docs/api/group-add) | POST | Add members or admins to a group |\n| [`/group.join`](/docs/api/group-join) | POST | Join a public group as the calling identity |\n| [`/group.remove`](/docs/api/group-remove) | POST | Remove members from a group |\n\n### Guest Badges\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/guest.badge.create`](/docs/api/guest-badge-create) | POST | Grant a Guest Badge (not an On-Air event guest) |\n| [`/guest.badge.list`](/docs/api/guest-badge-list) | GET | List issued Guest Badges |\n| [`/guest.badge.update`](/docs/api/guest-badge-update) | POST | Update `visitPermission` on an existing grant |\n| [`/guest.badge.revoke`](/docs/api/guest-badge-revoke) | POST | Revoke a Guest Badge (idempotent `{revoked}`) |\n\n### Users\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/user.list`](/docs/api/user-list) | GET | List members or hydrate explicit principal IDs |\n| [`/user.info`](/docs/api/user-info) | GET | Resolve a principal by ID or a member by email |\n| [`/user.status.set`](/docs/api/user-status-set) | POST | Set Will Return Today / Out of Roam |\n| [`/user.status.clear`](/docs/api/user-status-clear) | POST | Clear Will Return / Out of Roam (idempotent 204) |\n| [`/user.statusBubble.set`](/docs/api/user-status-bubble-set) | POST | Set a status bubble |\n| [`/user.statusBubble.get`](/docs/api/user-status-bubble-get) | GET | Get a status bubble |\n| [`/user.statusBubble.clear`](/docs/api/user-status-bubble-clear) | POST | Clear a status bubble |\n| [`/user.activity.set`](/docs/api/user-activity-set) | POST | Paint a badge / optional glow / optional DND on a user's seat |\n| [`/user.activity.clear`](/docs/api/user-activity-clear) | POST | End an external activity (idempotent 204) |\n| [`/user.activity.list`](/docs/api/user-activity-list) | GET | List a user's live external activities |\n| [`/userauditlog.list`](/docs/api/userauditlog-list) | GET | List user audit log entries |\n| [`/messageevent.export`](/docs/api/messageevent-export) | POST | Export daily message archives (JSON Lines) |\n\n### W!N Points\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/points.send`](/docs/api/points-send) | POST | Send points to one teammate from your giving allowance |\n| [`/points.summary`](/docs/api/points-summary) | GET | View your balance, giving allowance, and reset time |\n\n### Meetings\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/conversation.list`](/docs/api/conversation-list) | GET | List conversations (meetings) with participants |\n| [`/meeting.list`](/docs/api/meeting-list) | GET | List meetings |\n| [`/recording.list`](/docs/api/recording-list) | GET | **Legacy** — prefer `/meeting.list` / `/meeting.info` |\n| [`/meeting.info`](/docs/api/meeting-info) | GET | Get meeting details with summary, action items, and chapters |\n| [`/meeting.participants`](/docs/api/meeting-participants) | GET | Paginate through meeting participants |\n| [`/meeting.transcript`](/docs/api/meeting-transcript) | GET | Get meeting transcript (JSON or WebVTT) |\n| [`/meeting.search`](/docs/api/meeting-search) | GET | AI-powered meeting search (Personal access only) |\n| [`/meeting.prompt`](/docs/api/meeting-prompt) | POST | Ask AI questions about a meeting transcript |\n| [`/meeting.shareLink`](/docs/api/meeting-share-link) | POST | Get (or create) a shareable link for a meeting |\n| [`/meeting.link.create`](/docs/api/meeting-link-create) | POST | Create a meeting link |\n| [`/meeting.link.info`](/docs/api/meeting-link-info) | POST | Get details for a meeting link |\n| [`/meeting.link.update`](/docs/api/meeting-link-update) | POST | Update a meeting link |\n| [`/calendar.event.create`](/docs/api/calendar-event-create) | POST | Create a calendar event with a Roam meeting link |\n| [`/calendar.list`](/docs/api/calendar-list) | GET | List events from the user's connected calendars |\n| [`/lobby.list`](/docs/api/lobby-list) | GET | List active lobbies |\n| [`/lobby.booking.list`](/docs/api/lobby-booking-list) | GET | List bookings for a lobby |\n\n### Magicasts\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/magicast.list`](/docs/api/magicast-list) | GET | List magicasts |\n| [`/magicast.info`](/docs/api/magicast-info) | GET | Get magicast details, transcript, and video |\n| [`/magicast.shareLink`](/docs/api/magicast-share-link) | POST | Get (or create) a shareable player link |\n\n### Folders\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/folder.list`](/docs/api/folder-list) | GET | List folders of meetings and Magicasts |\n| [`/folder.info`](/docs/api/folder-info) | GET | Get a folder by ID |\n| [`/folder.contents`](/docs/api/folder-contents) | GET | List meetings and Magicasts filed in a folder |\n| [`/folder.members`](/docs/api/folder-members) | GET | List a folder's members and roles |\n| [`/folder.create`](/docs/api/folder-create) | POST | Create a folder |\n| [`/folder.rename`](/docs/api/folder-rename) | POST | Rename a folder |\n| [`/folder.delete`](/docs/api/folder-delete) | POST | Delete a folder |\n| [`/folder.addContents`](/docs/api/folder-add-contents) | POST | File meetings and Magicasts into a folder |\n| [`/folder.removeContents`](/docs/api/folder-remove-contents) | POST | Remove meetings and Magicasts from a folder |\n| [`/folder.addMembers`](/docs/api/folder-add-members) | POST | Add folder members or change their roles |\n| [`/folder.removeMembers`](/docs/api/folder-remove-members) | POST | Remove folder members |\n\n### Ticker\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/ticker.list`](/docs/api/ticker-list) | GET | List the posts on the ticker |\n| [`/ticker.post`](/docs/api/ticker-post) | POST | Add a post to the ticker |\n| [`/ticker.delete`](/docs/api/ticker-delete) | POST | Delete a post your integration created |\n\n### App Management\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| [`/token.info`](/docs/api/token-info) | GET | Get info about the current access token |\n| [`/token.revoke`](/docs/api/token-revoke) | POST | Revoke access token |\n| [`/webhook.list`](/docs/webhooks/webhook-list) | GET | List webhook subscriptions |\n| [`/webhook.subscribe`](/docs/webhooks/webhook-subscribe) | POST | Create or update a webhook subscription (dotted event names) |\n| [`/webhook.unsubscribe`](/docs/webhooks/webhook-unsubscribe) | POST | Remove a webhook subscription |\n| [`/webhook.deliveries`](/docs/webhooks/webhook-deliveries) | GET | List failed deliveries |\n\n## Common Use Cases\n\n### Build a Chat Bot\nCreate an OAuth app with `chat:read` and `chat:send_message` scopes, configure a webhook URL to receive messages, then respond programmatically.\n- Subscribe to [`chat.message`](/docs/webhooks/chat-message) events\n- Use [`/reaction.add`](/docs/api/reaction-add) to acknowledge receipt\n- Use [`/chat.typing`](/docs/api/chat-typing) to show typing indicator\n- Use [`/chat.post`](/docs/api/chat-post) to send a response\n\n#### Responding privately\nTo reply so that only one person sees it — validation errors, permission\nwarnings, \"here's how to use this command\" help — use\n[`/chat.postEphemeral`](/docs/api/chat-post-ephemeral) with the `chatId` and\nthe `userId` of the person to address. The recipient sees the message in the\nshared chat under an \"Only you can see this\" header; nobody else sees\nanything, and nothing is stored in history. Ephemeral messages are\nbest-effort and desktop/web-only — anything the recipient must durably\nreceive belongs in a DM (`/chat.post` with `userIds`) instead.\n\n---\nHave questions? Contact us via [Team Roam Support Chat](https://ro.am/support/contact-us).\n",
     "version": "1.0",
     "termsOfService": "https://ro.am/terms",
     "contact": {
@@ -277,13 +277,112 @@
         }
       }
     },
+    "/chat.info": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Get chat info",
+        "description": "Get one chat by its ID: its type, its name, and its group if it has one.\nThe chat has the same fields as a top-level row from\n[`chat.list`](/docs/api/chat-list), without the inbox fields.\n\n**Access:** Organization and Personal, for chats the token can read with\n[`chat.history`](/docs/api/chat-history). On API version `2026-08-20` and\nlater, Organization tokens need to be a member of the chat. Earlier\nversions can also get public groups in their roam. Personal tokens can get\nany chat the owner can read, including public groups in their roam they\nhave not joined.\n\n**Required scope:** `chat:read`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "operationId": "chat.info",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The chat's ID, as `chat.list`, `chat.history` and `chat.message` webhooks return it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chat info retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "created",
+                    "name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "The Chat ID."
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "dm",
+                        "group"
+                      ],
+                      "description": "The kind of chat, using the same vocabulary as the\n`chat.message` webhook `chatType` filter: `dm` for direct\nand multi-person DMs, `group` for group chats (including\nall-hands and meeting channels). Omitted for a Team Roam\nchat.\n"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Descriptive name for the chat:\n\n* Group chat: the group name\n* DM or Multi-DM: the participants' names, separated by commas\n"
+                    },
+                    "groupId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "The Group ID. Only present for group chats (including\nall-hands and meeting chats); absent for DMs and Multi-DMs.\n"
+                    },
+                    "created": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the chat was created (RFC3339, caller's timezone)."
+                    }
+                  }
+                },
+                "example": {
+                  "id": "295155ae-7df5-4ed5-9ebc-89a170559c81",
+                  "type": "group",
+                  "name": "Engineering Team",
+                  "groupId": "88bebce7-6cbb-4666-96f9-5c02d73e6661",
+                  "created": "2025-12-13T05:07:54-08:00"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Common causes:\n- `chatId` is missing (`missing_parameter`) or not a UUID (`invalid_parameter`)\n- No chat has this ID, or the chat is a kind the API does not return,\n  such as an assistant chat (`chat_not_found`)\n",
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error",
+            "description": "Presented invalid authentication credentials."
+          },
+          "403": {
+            "description": "The token cannot read this chat (`not_in_chat`). Either an Organization\ntoken is not a member, or a Personal token's owner cannot read it.\n",
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error",
+            "description": "An unsupported method was requested."
+          },
+          "500": {
+            "description": "An internal error occurred."
+          }
+        }
+      }
+    },
     "/chat.post": {
       "post": {
         "tags": [
           "Chat"
         ],
         "summary": "Send a message",
-        "description": "Send a message to a chat. Messages can be plain markdown text, rich [Block Kit](/docs/guides/block-kit) layouts, or polls.\n\n**Destination (ONE of the following is required):**\n- `chatId` - Post to an existing chat by its ID\n- `groupId` - Post to a group chat\n- `userIds` - Post to a DM or Multi-DM with the specified users\n\nYou must specify exactly one destination. Specifying multiple destinations (e.g., both `chatId` and `groupId`) will return a 400 error.\n\nMentions use Slack's token syntax with Slack's semantics: `<@ID>` mentions a principal (a user or bot, e.g. `<@7861a4c6-765a-495d-898d-fae3d8fbba2d>` — resolvable via [`user.info`](/docs/api/user-info)), `<!subteam^ID>` mentions a group or channel, notifying its members (resolvable via [`group.info`](/docs/api/group-info)), and `<!channel>` notifies everyone in the chat.\nWhen rendered in the client, the tag will automatically be replaced with the human-readable display name (or \"everyone\" for `<!channel>`).\nOn write, either token form is accepted for any mentionable ID; the legacy `<@all>` broadcast alias is accepted; and a Slack-style `|label` suffix (e.g. `<@7861a4c6-…|Rob>`, `<!subteam^59c1a4d2-…|@eng>`) is accepted and ignored — the mentioned entity's live display name is always used. Write-side acceptance is identical on every [API version](/docs/guides/api-versioning). Messages read back always carry bare canonical tokens, and `<!channel>` for the broadcast — on API versions from `2026-08-07`; clients pinned to older versions read the older grammar (`<@ID>` for every mention, `<@all>`). Slack forms Roam does not implement are reserved and stay literal text: `<#ID>` channel links, `<!here>`, and `<!everyone>`.\n\n**Custom sender (optional):** see the [Sender Profiles guide](/docs/guides/sender-profiles).\n- `sender.name` / `sender.imageUrl` are per-message display overrides, stored on the message itself.\n- `sender.id` authors the message as a configured bot persona (Roam Administration > Developer > edit your app > Add Bot Persona). Ids that don't match a configured persona are accepted and ignored — the message is authored by the app's root identity. Sending never creates or renames personas.\n- **Personal access tokens**: Reject the `sender` field with 400. PATs always post as their personal bot.\n\n**Access:** Organization tokens can post to chats the bot is a member of,\nand to **public groups** in the workspace without joining. Personal tokens\ncan post only where the owner is a member (`403` `not_in_chat` for an\nunjoined public group). Full membership matrix:\n[Chat](/docs/guides/chat).\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Send a message to a chat. Messages can be plain markdown text, rich [Block Kit](/docs/guides/block-kit) layouts, or polls.\n\n**Destination (ONE of the following is required):**\n- `chatId` - Post to an existing chat by its ID\n- `groupId` - Post to a group chat\n- `userIds` - Post to a DM or Multi-DM with the specified users\n\nYou must specify exactly one destination. Specifying multiple destinations (e.g., both `chatId` and `groupId`) will return a 400 error.\n\nMentions use Slack's token syntax with Slack's semantics: `<@ID>` mentions a principal (a user or bot, e.g. `<@7861a4c6-765a-495d-898d-fae3d8fbba2d>` — resolvable via [`user.info`](/docs/api/user-info)), `<!subteam^ID>` mentions a group or channel, notifying its members (resolvable via [`group.info`](/docs/api/group-info)), and `<!channel>` notifies everyone in the chat.\nWhen rendered in the client, the tag will automatically be replaced with the human-readable display name (or \"everyone\" for `<!channel>`).\nOn write, either token form is accepted for any mentionable ID; the legacy `<@all>` broadcast alias is accepted; and a Slack-style `|label` suffix (e.g. `<@7861a4c6-…|Rob>`, `<!subteam^59c1a4d2-…|@eng>`) is accepted and ignored — the mentioned entity's live display name is always used. Write-side acceptance is identical on every [API version](/docs/guides/api-versioning). Messages read back always carry bare canonical tokens, and `<!channel>` for the broadcast — on API versions from `2026-08-07`; clients pinned to older versions read the older grammar (`<@ID>` for every mention, `<@all>`). Slack forms Roam does not implement are reserved and stay literal text: `<#ID>` channel links, `<!here>`, and `<!everyone>`.\n\nMentionable addresses are users, bots, groups, and user groups. Any other address in `text` or Block Kit mrkdwn returns 400.\n\n**Custom sender (optional):** see the [Sender Profiles guide](/docs/guides/sender-profiles).\n- `sender.name` / `sender.imageUrl` are per-message display overrides, stored on the message itself.\n- `sender.id` authors the message as a configured bot persona (Roam Administration > Developer > edit your app > Add Bot Persona). Ids that don't match a configured persona are accepted and ignored — the message is authored by the app's root identity. Sending never creates or renames personas.\n- **Personal access tokens**: Reject the `sender` field with 400. PATs always post as their personal bot.\n\n**Access:** Organization tokens can post to chats the bot is a member of,\nand to **public groups** in the workspace without joining. Personal tokens\ncan post only where the owner is a member (`403` `not_in_chat` for an\nunjoined public group). Full membership matrix:\n[Chat](/docs/guides/chat).\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "chat.post",
         "security": [
           {
@@ -322,8 +421,7 @@
                   },
                   "notifyOwner": {
                     "type": "boolean",
-                    "default": false,
-                    "description": "Make a personal bot’s channel thread reply eligible for the owner’s normal\nunread and notification behavior. This does not force a notification or change\ntheir subscription or preferences. No effect on other recipients, DMs, or\ntop-level posts.\n\nFor example, a person who mentioned their bot in a Roam thread may want the\nusual notification when its answer arrives. A person who asked an agent to\npost an update to teammates on their behalf may not need another notification.\n"
+                    "description": "Control whether a personal bot’s channel post or thread reply is eligible\nfor the owner’s normal unread and notification behavior. `false` suppresses\nit for the owner; `true` uses their normal rules. When omitted, a new channel\npost uses normal rules and a thread reply suppresses the owner.\n\nThis does not force a notification, change preferences, mark earlier\nmessages read, or affect other recipients, DMs, or organization bots.\n"
                   },
                   "threadKey": {
                     "type": "string",
@@ -420,7 +518,7 @@
                   "sendAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "Schedule the message for later delivery (RFC 3339). Requirements:\n- Must be in the **future** and within **30 days**\n- Must fall on a **15-minute UTC boundary** (`:00`, `:15`, `:30`, or `:45`; seconds and sub-seconds zero)\n- Incompatible with `sync`, `poll`, `threadKey`, and `replyTimestamp`\n\nWhen `sendAt` is set, the response is `{chatId, scheduledMessageId, sendAt}`\ninstead of an immediate message `timestamp`.\n\nScheduled messages can be listed via\n[`/chat.scheduled.list`](/docs/api/chat-scheduled-list) and canceled via\n[`/chat.scheduled.cancel`](/docs/api/chat-scheduled-cancel) until they send.\n"
+                    "description": "Schedule the message for later delivery (RFC 3339). Requirements:\n- Must be in the **future** and within **30 days**\n- Must fall on a **whole minute** (seconds and sub-seconds zero)\n- Incompatible with `sync`, `poll`, `threadKey`, and `replyTimestamp`\n\nWhen `sendAt` is set, the response is `{chatId, scheduledMessageId, sendAt}`\ninstead of an immediate message `timestamp`.\n\nScheduled messages can be listed via\n[`/chat.scheduled.list`](/docs/api/chat-scheduled-list) and canceled via\n[`/chat.scheduled.cancel`](/docs/api/chat-scheduled-cancel) until they send.\n"
                   }
                 }
               },
@@ -478,6 +576,14 @@
                     "notifyOwner": true
                   }
                 },
+                "postWithoutNotifyingOwner": {
+                  "summary": "Post an update on behalf of a personal bot owner",
+                  "value": {
+                    "groupId": "88bebce7-6cbb-4666-96f9-5c02d73e6661",
+                    "text": "The migration is complete.",
+                    "notifyOwner": false
+                  }
+                },
                 "postWithThreadKey": {
                   "summary": "Post with thread key",
                   "value": {
@@ -529,7 +635,7 @@
                   "value": {
                     "groupId": "88bebce7-6cbb-4666-96f9-5c02d73e6661",
                     "text": "Reminder: standup in 15 minutes",
-                    "sendAt": "2026-07-20T15:00:00Z"
+                    "sendAt": "2026-07-20T15:07:00Z"
                   }
                 }
               }
@@ -597,7 +703,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- No destination specified (chatId, groupId, or userIds required)\n- Multiple destinations specified (only one allowed)\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` provided on a non-text message (`blocks` or `poll`)\n- `replyTimestamp` used outside a DM or a channel thread\n- `replyTimestamp` does not correspond to an existing message or, in a thread, to the thread's root or another reply in that thread\n- `sender.name` exceeds 128 characters\n- `sender.imageUrl` is not an absolute HTTP(S) URL, or (from `2026-08-25`) is not a Roam-hosted avatar URL\n- Personal access token provided a `sender` field (`access_mode_not_supported`)\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- An `assetId` was not found, not owned by your app, or not a file asset\n- An `assetId` is still processing — retry once its upload completes\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n- From `2026-11-12`, a poll has more than 30 options\n- `sendAt` not on a 15-minute UTC boundary, not in the future, more than 30 days ahead, or combined with `sync` / `poll` / `threadKey` / `replyTimestamp`\n",
+            "description": "Bad request. Common causes:\n- No destination specified (chatId, groupId, or userIds required)\n- Multiple destinations specified (only one allowed)\n- `threadTimestamp` does not correspond to an existing message\n- Both `threadKey` and `threadTimestamp` were provided (they are mutually exclusive)\n- `threadKey` exceeds 64 characters\n- `replyTimestamp` provided on a non-text message (`blocks` or `poll`)\n- `replyTimestamp` used outside a DM or a channel thread\n- `replyTimestamp` does not correspond to an existing message or, in a thread, to the thread's root or another reply in that thread\n- `sender.name` exceeds 128 characters\n- `sender.imageUrl` is not an absolute HTTP(S) URL, or (from `2026-08-25`) is not a Roam-hosted avatar URL\n- Personal access token provided a `sender` field (`access_mode_not_supported`)\n- Multiple content types provided (only one of `text`/`items`, `blocks`, or `poll` allowed)\n- An `assetId` was not found, not owned by your app, or not a file asset\n- An `assetId` is still processing — retry once its upload completes\n- `blocks` array exceeds 10 blocks or 8,000 bytes\n- Invalid block structure (see [Block Kit guide](/docs/guides/block-kit))\n- Interactive elements sent without an Interactivity URL configured (a button without `url`, a `checkboxes` / `radio_buttons` / `static_select` / `datepicker` in `actions` or a section accessory, or an `input` with `dispatch_action: true`)\n- Invalid `color` value\n- Poll question empty or exceeds 256 characters\n- Poll has fewer than 2 options, or an option exceeds 128 characters\n- From `2026-11-12`, a poll has more than 30 options\n- `sendAt` not on a whole minute, not in the future, more than 30 days ahead, or combined with `sync` / `poll` / `threadKey` / `replyTimestamp`\n- A mention of an unsupported address in `text` or Block Kit mrkdwn\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -1488,7 +1594,7 @@
           "Chat"
         ],
         "summary": "Update a message",
-        "description": "Edit a previously posted bot message. The updated message can contain plain markdown text or rich [Block Kit](/docs/guides/block-kit) layouts.\n\nThe bot must own the message being updated (matched by address ID). Personal access tokens always send as their bot persona and may only edit messages that personal bot posted.\n\n**Access:** Organization and Personal.\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Edit a previously posted bot message. The updated message can contain plain markdown text or rich [Block Kit](/docs/guides/block-kit) layouts.\n\nMentions follow [`chat.post`](/docs/api/chat-post).\n\nThe bot must own the message being updated (matched by address ID). Personal access tokens always send as their bot persona and may only edit messages that personal bot posted.\n\n**Access:** Organization and Personal.\n\n**Required scope:** `chat:send_message` or `chat:write`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "chat.update",
         "security": [
           {
@@ -2729,6 +2835,10 @@
                   "link": {
                     "type": "string",
                     "description": "A Roam chat deep link URL that contains a message reference."
+                  },
+                  "expand": {
+                    "type": "string",
+                    "description": "Comma-separated fields to expand. Supported: `addresses`,\nwhich includes an `addresses` map resolving the sender\n(`userId`) and mentioned IDs on the message to their display\ninfo.\n"
                   }
                 },
                 "required": [
@@ -2768,6 +2878,13 @@
                     },
                     "message": {
                       "$ref": "#/components/schemas/ChatMessage"
+                    },
+                    "addresses": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/Address"
+                      },
+                      "description": "Resolved address objects keyed by ID, for the sender and\nmentioned entities in the message. Included only when\n`expand=addresses` is requested and `readable` is `true`.\n"
                     }
                   },
                   "required": [
@@ -2805,7 +2922,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Missing `link`\n- Link cannot be parsed\n- Link does not contain a message reference\n",
+            "description": "Bad request. Common causes:\n- Missing `link`\n- Link cannot be parsed\n- Link does not contain a message reference\n- Unrecognized `expand` field (`invalid_expand`)\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -4160,7 +4277,7 @@
     "/user.info": {
       "get": {
         "summary": "Get user info",
-        "description": "Resolve a v1 principal by ID, or look up a workspace member by email.\n\nID lookup resolves active or archived members, guests, and authorized\nautomated actors (classic bots, agents, and assistants). The\nresponse always includes `type: \"user\" | \"bot\"`; guests additionally have\n`isGuest: true`. Groups, unknown IDs, and automated actors outside the\ncaller's Roam/account/owner boundary return `user_not_found`.\n\nEmail lookup remains workspace-member-only. Personal access tokens and the\nMCP `user_info` tool may use ID lookup.\n\nProvide either `id` or `email`, not both.\n\nSee [Identity & Principals](/docs/guides/identity-and-principals) for the\ntaxonomy, visibility rules, and directory-versus-hydration guidance.\n\n**Required scope:** `user:read` (add `user:read.email` to look up by email or include email in response, `user:read.status` to expand presence status, availability, and `willReturn`)\n\n**Access:** Organization and Personal.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Resolve a v1 principal by ID, or look up a workspace member by email.\n\nID lookup resolves active or archived members, guests, and authorized\nautomated actors (bots, agents, and assistants). The\nresponse always includes `type: \"user\" | \"bot\"`; guests additionally have\n`isGuest: true`. Groups, unknown IDs, and automated actors outside the\ncaller's Roam/account/owner boundary return `user_not_found`.\n\nEmail lookup remains workspace-member-only. Personal access tokens and the\nMCP `user_info` tool may use ID lookup.\n\nProvide either `id` or `email`, not both.\n\nSee [Identity & Principals](/docs/guides/identity-and-principals) for the\ntaxonomy, visibility rules, and directory-versus-hydration guidance.\n\n**Required scope:** `user:read` (add `user:read.email` to look up by email or include email in response, `user:read.status` to expand presence status, availability, and `willReturn`)\n\n**Access:** Organization and Personal.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "user.info",
         "security": [
           {
@@ -5254,7 +5371,7 @@
           "Users"
         ],
         "summary": "User Audit Log",
-        "description": "Get a list of user audit log entries for the account.\n\n**Access:** Organization only.\n\n**Required scope:** `userauditlog:read`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Get a list of user audit log entries for the account.\n\nEntries for [incognito meetings](https://ro.am/support/incognito-meetings) are included.\n\n**Access:** Organization only.\n\n**Required scope:** `userauditlog:read`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "userauditlog.list",
         "security": [
           {
@@ -5419,7 +5536,7 @@
     "/conversation.list": {
       "get": {
         "summary": "List conversations",
-        "description": "Lists conversations (meetings) that occurred in your Roam, with participant details.\n\n**Access:**\n- **Organization with [`admin:meetings:read`](/docs/guides/scopes#meeting-width-adminmeetingsread)**\n  (or a grandfathered roam-wide API key): all conversations in the workspace.\n- **Personal access tokens:** supported — returns only conversations the\n  token owner participated in (matched by confirmed email).\n- **Organization without roam-wide meeting access** must use\n  [`/meeting.list`](/docs/api/meeting-list) instead (`403`).\n\n**Required scope:** `meetings:read` (add `admin:meetings:read` for roam-wide org access)\n\nParticipant details require `user:read` scope. Email addresses require `user:read.email` scope.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Lists conversations (meetings) that occurred in your Roam, with participant details.\n\n**Access:**\n- **Organization with [`admin:meetings:read`](/docs/guides/scopes#meeting-width-adminmeetingsread)**\n  (or a grandfathered roam-wide API key): all conversations in the workspace,\n  except [incognito meetings](https://ro.am/support/incognito-meetings).\n- **Personal access tokens:** supported — returns only conversations the\n  token owner participated in (matched by confirmed email).\n- **Organization without roam-wide meeting access** must use\n  [`/meeting.list`](/docs/api/meeting-list) instead (`403`).\n\n**Required scope:** `meetings:read` (add `admin:meetings:read` for roam-wide org access)\n\nParticipant details require `user:read` scope. Email addresses require `user:read.email` scope.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "conversation.list",
         "security": [
           {
@@ -6179,7 +6296,7 @@
           "Meetings"
         ],
         "summary": "List meeting participants",
-        "description": "Paginate through all participants of a meeting. This is the dedicated endpoint for retrieving the full participant list, complementing the capped inline participants in [`/meeting.info`](/docs/api/meeting-info).\n\nPagination uses an **opaque cursor** (not a row offset). Pass `nextCursor`\nfrom a previous response as `cursor` to fetch the next page. Invalid cursors\nreturn `error: \"invalid_cursor\"` — see [Responses and Errors](/docs/guides/responses-and-errors).\n\n**Access:** Organization and Personal. Personal tokens can read any meeting the authenticated user can view in Roam: ones they participated in, plus ones shared with them, such as through a [folder](/docs/api/folder-contents).\n\n**Required scope:** `meetings:read` and `user:read` (add `user:read.email` for participant emails)\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Paginate through all participants of a meeting. This is the dedicated endpoint for retrieving the full participant list, complementing the capped inline participants in [`/meeting.info`](/docs/api/meeting-info).\n\nParticipants can include attendance reported during a saved Magic Minutes meeting in a Roam room. A participant already present when the recording begins has an interval that starts at the recording's start time.\n\nRoam typically begins room reporting when a second person joins, so a solo visit may have no interval and the first person's reported join may be later than their arrival. When the room drops from two people to one, reporting ends the remaining person's interval even if they stay in the room.\n\nPagination uses an **opaque cursor** (not a row offset). Pass `nextCursor`\nfrom a previous response as `cursor` to fetch the next page. Invalid cursors\nreturn `error: \"invalid_cursor\"` — see [Responses and Errors](/docs/guides/responses-and-errors).\n\n**Access:** Organization and Personal. Personal tokens can read any meeting the authenticated user can view in Roam: ones they participated in, plus ones shared with them, such as through a [folder](/docs/api/folder-contents).\n\n**Required scope:** `meetings:read` and `user:read` (add `user:read.email` for participant emails). Attendance requires an organization credential with an explicit `admin:meetings:read` grant.\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "meeting.participants",
         "security": [
           {
@@ -6233,7 +6350,41 @@
                     "participants": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/MeetingParticipant"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/MeetingParticipant"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "attendance": {
+                                "type": "array",
+                                "minItems": 1,
+                                "description": "Recorded attendance intervals, ordered by join time. Omitted when no intervals can be provided for this participant.",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "joinedAt",
+                                    "leftAt"
+                                  ],
+                                  "properties": {
+                                    "joinedAt": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "description": "The reported join time, or the start of the saved meeting for a visit already in progress."
+                                    },
+                                    "leftAt": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "nullable": true,
+                                      "description": "The reported leave time within the saved meeting. If the interval is still open when the saved meeting ends, this is the meeting's end time. A null value means the interval is open and the saved meeting is still active."
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
                       }
                     },
                     "total": {
@@ -6257,7 +6408,17 @@
                       "type": "member",
                       "id": "709b8a57-70bc-427a-b6f0-b16ba5297f8c",
                       "name": "Alex Chen",
-                      "email": "alex.chen@example.com"
+                      "email": "alex.chen@example.com",
+                      "attendance": [
+                        {
+                          "joinedAt": "2026-12-03T15:00:12Z",
+                          "leftAt": "2026-12-03T15:18:41Z"
+                        },
+                        {
+                          "joinedAt": "2026-12-03T15:20:05Z",
+                          "leftAt": "2026-12-03T15:30:00Z"
+                        }
+                      ]
                     },
                     {
                       "type": "guest",
@@ -6898,6 +7059,9 @@
                   "requireUnconfirmedEmail": {
                     "type": "boolean",
                     "description": "(Optional) If true, guests must verify ownership of their email address before joining.\n"
+                  },
+                  "accessType": {
+                    "$ref": "#/components/schemas/MeetingLinkAccessType"
                   }
                 },
                 "required": [
@@ -6908,7 +7072,8 @@
                 "name": "Q1 Planning Session",
                 "host": "alex.chen@example.com",
                 "start": "2026-02-15T14:00:00Z",
-                "end": "2026-02-15T15:00:00Z"
+                "end": "2026-02-15T15:00:00Z",
+                "accessType": "restricted"
               }
             }
           }
@@ -6941,7 +7106,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Required `name` missing\n- Personal token provided a `host` that does not match the authenticated user\n- Floor could not be determined for the meeting link (host has no home floor and the Roam has no default home floor configured)\n",
+            "description": "Bad request. Common causes:\n- Required `name` missing\n- Invalid `accessType`\n- Personal token provided a `host` that does not match the authenticated user\n- Floor could not be determined for the meeting link (host has no home floor and the Roam has no default home floor configured)\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -6964,7 +7129,7 @@
           "Meetings"
         ],
         "summary": "Get a meeting link",
-        "description": "Get a meeting link.\n\n**Access:** Organization and Personal. Personal tokens may only read meeting links where the authenticated user is the host.\n\n**Required scope:** `meetinglink:read`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
+        "description": "Get a meeting link by its ID or URL.\n\n**Access:** Organization and Personal. Personal tokens may only read meeting links where the authenticated user is the host.\n\n**Required scope:** `meetinglink:read`\n\n---\n\n**OpenAPI Spec:** [chat-v1.json](https://developer.ro.am/chat-v1.json)\n",
         "operationId": "meeting.link.info",
         "security": [
           {
@@ -6982,10 +7147,24 @@
                     "type": "string",
                     "format": "uuid",
                     "description": "Meeting Link ID"
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Roam meeting link URL."
                   }
                 },
-                "required": [
-                  "id"
+                "oneOf": [
+                  {
+                    "required": [
+                      "id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "url"
+                    ]
+                  }
                 ]
               },
               "example": {
@@ -7034,13 +7213,17 @@
                     "requireUnconfirmedEmail": {
                       "type": "boolean",
                       "description": "Whether attendees joining with an unconfirmed email are required to verify it before joining."
+                    },
+                    "accessType": {
+                      "$ref": "#/components/schemas/MeetingLinkAccessType"
                     }
                   },
                   "required": [
                     "id",
                     "name",
                     "host",
-                    "url"
+                    "url",
+                    "accessType"
                   ]
                 },
                 "example": {
@@ -7050,7 +7233,8 @@
                   "start": "2026-02-15T14:00:00Z",
                   "end": "2026-02-15T15:00:00Z",
                   "url": "https://ro.am/r/#/d/abc123xyz/def456uvw",
-                  "requireUnconfirmedEmail": false
+                  "requireUnconfirmedEmail": false,
+                  "accessType": "restricted"
                 }
               }
             }
@@ -7120,6 +7304,9 @@
                   "requireUnconfirmedEmail": {
                     "type": "boolean",
                     "description": "(Optional) If true, guests must verify ownership of their email address before joining.\n"
+                  },
+                  "accessType": {
+                    "$ref": "#/components/schemas/MeetingLinkAccessType"
                   }
                 },
                 "required": [
@@ -7131,7 +7318,8 @@
                 "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
                 "name": "Q1 Planning Session - Updated",
                 "start": "2026-02-15T15:00:00Z",
-                "end": "2026-02-15T16:30:00Z"
+                "end": "2026-02-15T16:30:00Z",
+                "accessType": "membersOnly"
               }
             }
           }
@@ -7141,7 +7329,7 @@
             "description": "Meeting link successfully updated"
           },
           "400": {
-            "description": "Bad request.",
+            "description": "Bad request, such as an invalid `accessType` or a link owned by an external calendar.",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -7215,6 +7403,9 @@
                     },
                     "description": "Attendee email addresses. Each entry may be a plain email\n(`user@example.com`) or an address string (`Name <user@example.com>`).\n"
                   },
+                  "meetingLinkAccessType": {
+                    "$ref": "#/components/schemas/MeetingLinkAccessType"
+                  },
                   "host": {
                     "type": "string",
                     "format": "email",
@@ -7237,7 +7428,8 @@
                   "sam@example.com",
                   "Alex Doe <alex@example.com>"
                 ],
-                "host": "host@example.com"
+                "host": "host@example.com",
+                "meetingLinkAccessType": "restricted"
               }
             }
           }
@@ -7336,7 +7528,7 @@
             }
           },
           "400": {
-            "description": "Bad request. Common causes:\n- Missing `title`, `start`, or `end`\n- `start` or `end` is not valid RFC3339\n- `rrule` provided without `timeZone`\n- Invalid `timeZone` (must be an IANA zone name)\n- No writable calendar found for the host\n- Organization token missing `host` email\n- Host email not found in the Roam\n",
+            "description": "Bad request. Common causes:\n- Missing `title`, `start`, or `end`\n- `start` or `end` is not valid RFC3339\n- Invalid `meetingLinkAccessType`\n- `rrule` provided without `timeZone`\n- Invalid `timeZone` (must be an IANA zone name)\n- No writable calendar found for the host\n- Organization token missing `host` email\n- Host email not found in the Roam\n",
             "$ref": "#/components/responses/Error"
           },
           "401": {
@@ -11274,7 +11466,7 @@
     "schemas": {
       "User": {
         "type": "object",
-        "description": "A v1 acting principal. Workspace members and guests have `type: user`;\nclassic bots, agents, and assistants have `type: bot`.\nSee [Identity & Principals](/docs/guides/identity-and-principals).\n",
+        "description": "A v1 acting principal. Workspace members and guests have `type: user`.\nBots, agents, and assistants have `type: bot`. A personal bot with an\nowner includes `ownerId`.\nSee [Identity & Principals](/docs/guides/identity-and-principals).\n",
         "properties": {
           "id": {
             "type": "string",
@@ -11344,11 +11536,16 @@
           },
           "botCode": {
             "type": "string",
-            "description": "Classic bot persona identifier, when available."
+            "description": "Bot persona identifier, when available."
           },
           "integrationId": {
             "type": "string",
             "description": "Integration/client identifier for an automated actor, when available."
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User ID of the person a personal bot posts for. Included on version\n`2026-12-11` and later. Look it up with `user.info`. Older versions\nomit it, as do bots with no owner.\n"
           }
         },
         "required": [
@@ -11700,7 +11897,7 @@
       },
       "Address": {
         "type": "object",
-        "description": "A resolved address. Which fields are populated depends on `type`: `user`\naddresses include `email`/`isGuest`; `bot` addresses include\n`botCode`/`integrationId` when available; group addresses include only the\ncommon fields. Classic bots, agents, and assistants all project\nas `type: bot`.\n",
+        "description": "A resolved address. Which fields are populated depends on `type`: `user`\naddresses include `email`/`isGuest`; `bot` addresses include\n`botCode`/`integrationId` when available, and a personal bot may include\n`ownerId`; group addresses include only the common fields. Bots, agents,\nand assistants all use `type: bot`.\n",
         "properties": {
           "id": {
             "type": "string",
@@ -11742,11 +11939,16 @@
           },
           "botCode": {
             "type": "string",
-            "description": "Classic bot persona identifier, when available. Other bot-like actors may omit it."
+            "description": "Bot persona identifier, when available. Some bots omit it."
           },
           "integrationId": {
             "type": "string",
             "description": "Integration/client ID, when available. Some bot-like actors omit it."
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User ID of the person a personal bot posts for. Included on version\n`2026-12-11` and later, and only when `user.info` returns that user.\nOlder versions omit it. Bots with no owner omit it.\n"
           }
         },
         "required": [
@@ -12977,6 +13179,16 @@
             "description": "Best-effort client platform the user was on for this event. Reliably present for ENTER_ROAM events; may be absent for some events. Maps to usage categories as: mobile = ios/android, desktop = electron, web = web."
           }
         }
+      },
+      "MeetingLinkAccessType": {
+        "type": "string",
+        "enum": [
+          "open",
+          "trusted",
+          "restricted",
+          "membersOnly"
+        ],
+        "description": "The configured access level for joining a scheduled meeting. Existing room admission settings also apply.\n\n- `open` (Open) allows guests to join directly by link or phone.\n- `trusted` (Trusted) requires guests joining by link to be admitted. Phone callers can join directly.\n- `restricted` (Restricted) requires guests joining by link or phone to be admitted.\n- `membersOnly` (Members Only) allows only members to join by link. Phone callers require admission.\n"
       },
       "LobbyBookingHost": {
         "type": "object",
