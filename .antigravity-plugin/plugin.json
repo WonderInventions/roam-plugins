@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "roam",
   "displayName": "Roam Virtual Office",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Search Roam meeting transcripts and chat, post messages, check calendars, and build Roam API integrations, bots, and webhooks from Antigravity.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
